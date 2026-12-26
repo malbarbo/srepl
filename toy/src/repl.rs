@@ -28,6 +28,9 @@ pub enum Failure {
     /// It ran in part. Its names are not defined, and what it wrote to the
     /// earlier ones stays.
     Stopped(Why),
+    /// The same, and the text it left could not be written, for the second
+    /// reason.
+    Unwritten(Why, Why),
 }
 
 impl fmt::Display for Failure {
@@ -41,6 +44,10 @@ impl fmt::Display for Failure {
                 _ => write!(f, "bug: {}", trap.message),
             },
             Failure::Stopped(why) => write!(f, "bug: {why}"),
+            Failure::Unwritten(why, unwritten) => {
+                let stopped = Failure::Stopped(why.clone());
+                write!(f, "{stopped}, and its output was lost: {unwritten}")
+            }
         }
     }
 }
@@ -75,7 +82,9 @@ impl<R: Runtime> Toy<R> {
                 self.scope.skip_ids_of(&checked.scope);
                 match self.session.run(&[compile::flush()]) {
                     Ended::Returned(_) => Err(Failure::Stopped(why)),
-                    Ended::Stopped { why, .. } => Err(Failure::Stopped(why)),
+                    Ended::Stopped { why: unwritten, .. } => {
+                        Err(Failure::Unwritten(why, unwritten))
+                    }
                 }
             }
         }
@@ -176,6 +185,22 @@ mod tests {
             wasm: module.finish(),
             publishes: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_text_that_can_not_be_written_does_not_hide_the_failure() {
+        // It has no room for a byte.
+        let wasi = WasiCtxBuilder::new()
+            .stdout(MemoryOutputPipe::new(0))
+            .build_p1();
+        let mut toy = Toy::new(Wasmtime::new(wasi, Options::default()).unwrap()).unwrap();
+        toy.session.run(&[half_a_line()]);
+        let failure = toy.input("def f() -> Int = 1 + f(); f()").unwrap_err();
+        let message = failure.to_string();
+        assert!(
+            message.starts_with("stack overflow, and its output was lost: "),
+            "{message}"
+        );
     }
 
     #[test]
