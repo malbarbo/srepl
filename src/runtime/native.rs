@@ -188,8 +188,9 @@ fn config(options: Options) -> Config {
         // a call with `async` takes.
         .async_stack_size(options.max_wasm_stack + HOST_STACK)
         .wasm_backtrace_details(WasmBacktraceDetails::Disable)
-        // The default of 20 loses the first call of a recursion.
-        .wasm_backtrace_max_frames(NonZeroUsize::new(1 << 15));
+        // As many as the stack holds, since a call takes 16 bytes or more. The
+        // default of 20 loses the first call of a recursion.
+        .wasm_backtrace_max_frames(NonZeroUsize::new(options.max_wasm_stack / 16));
     config
 }
 
@@ -433,13 +434,17 @@ mod tests {
                 (if (local.get 0) (then (call $f (i32.sub (local.get 0) (i32.const 1))))))
             (func (export "run") (call $f (i32.const 100000))))"#;
         assert_eq!(trap(run(&mut runtime(), wat)).kind, TrapKind::StackOverflow);
+        // The trace still reaches the first call.
+        let endless = r#"(module (func $f (call $f)) (func $first (export "run") (call $f)))"#;
         let options = Options {
             max_wasm_stack: 16 << 20,
             ..Options::default()
         };
-        let large = thread::Builder::new()
-            .stack_size(20 << 20)
-            .spawn(move || run(&mut with(options), wat));
+        let large = thread::Builder::new().stack_size(20 << 20).spawn(move || {
+            let trap = trap(run(&mut with(options), endless));
+            assert_eq!(trap.frames.last().unwrap().func.as_deref(), Some("first"));
+            run(&mut with(options), wat)
+        });
         assert_eq!(large.unwrap().join().unwrap(), Ok(()));
     }
 
