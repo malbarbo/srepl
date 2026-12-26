@@ -132,9 +132,10 @@ impl<R: Runtime> Repl for Toy<R> {
         let (values, types) = (self.scope.values.keys(), self.scope.types.keys());
         let mut names: Vec<String> = values
             .chain(types)
-            .cloned()
-            .chain(KEYWORDS.iter().map(|k| k.to_string()))
+            .map(String::as_str)
+            .chain(KEYWORDS.iter().copied())
             .filter(|name| name.starts_with(word))
+            .map(str::to_string)
             .collect();
         names.sort();
         if names.is_empty() {
