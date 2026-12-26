@@ -437,6 +437,7 @@ impl Builder {
         let ty = self.types.record(record);
         let mut code = Function::new([(1, reference(ty, true))]);
         let mut sink = code.instructions();
+        self.check(&mut sink);
         sink.local_get(0)
             .ref_cast_non_null(HeapType::Concrete(ty))
             .local_set(1);

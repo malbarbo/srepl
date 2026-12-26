@@ -52,6 +52,18 @@ Deno.test("a Stop ends the input that runs, and the next one runs", () => {
   assertEquals(err, "interrupted\n");
 });
 
+Deno.test("a Stop ends an input that shows a value", () => {
+  // Each record has the one before it twice, so the last shows 2^40 numbers.
+  const types = ["type T0(n: Int); let a = T0(1)"];
+  for (let i = 0; i < 40; i++) {
+    types.push(`type T${i + 1}(l: T${i}, r: T${i}); let a = T${i + 1}(a, a)`);
+  }
+  const { err } = run(module, [types.join("; "), "a"], {
+    stop: (input, asked) => input === 2 && asked > 100,
+  });
+  assertEquals(err, "interrupted\n");
+});
+
 Deno.test("a trap of the program after no Stop is not one", () => {
   const { err } = run(module, ["fail"], { stop: () => false });
   assertEquals(err, "failed\n");
