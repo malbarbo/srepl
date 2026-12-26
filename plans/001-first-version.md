@@ -1,6 +1,18 @@
 # The first version of srepl
 
-Status: draft
+Status: reviewed
+
+Two subagents reviewed the draft on 2026-12-26. One ran the runtime of sc and
+the host of simplecode with cells written by hand. It found that Chrome
+allows about 125 memories, which the user answered with one memory for the
+session; that a cell with a null GC global does not start on the runtime of
+sc; that a Stop looks like a trap in the browser; and that a failure to link
+does not name the import on wasmtime. The other compared the interfaces with
+the shells and the REPLs of sgleam, spython and sc. It found that the draft
+could not run code that is not an input, that the output rule lost text, that
+the result of a failure was not defined, and that the test of `p; q` could
+pass with the linking wrong. The trait that compiled the inputs is gone,
+since a session that takes cells needs none.
 
 A library that runs a REPL whose inputs are compiled to WasmGC, with the
 shell of its `:` commands, and a toy language that tests it. No language
@@ -28,9 +40,11 @@ the functions belong to srepl.
 
 On 2026-12-26:
 
-1. Each input becomes WasmGC modules, each with a linear memory of its own.
-   Only GC references and functions pass from one to another, as imports and
-   exports. Nothing is serialized and no earlier module runs again.
+1. Each input becomes WasmGC modules. The values pass from one to another as
+   GC references and functions, as imports and exports. Nothing is
+   serialized and no earlier module runs again. The modules of a session
+   share one linear memory. The draft gave each module its own, and the user
+   changed it after the review.
 2. The last export of a name wins. srepl has no notion of redefinition: what
    it means is in the code that each compiler generates.
 3. The execution layer is copied from sc, which moves to srepl later. The
@@ -50,6 +64,21 @@ On 2026-12-26, with small modules written by hand, on wasmtime and on Node:
   two types of a group in the other order, both engines refuse to link.
 - A module can declare a subtype of a type of an earlier module, and
   `ref.test` in the earlier module accepts its objects.
+- In Chromium 156, a page holds 124 instances that define a memory, of one
+  page each, and fails at the next. It holds 2,000 instances that import one
+  memory. Deno does not have the limit.
+
+The reviewer ran these on wasmtime 48.0.3, with the runtime of sc, and in
+Deno, with `src/wasm_host.ts` of simplecode:
+
+- Old code sees a function written to a shared global.
+- After a trap, an exception that nothing caught, an exit or a stack
+  overflow, the session goes on, and what the cell wrote stays.
+- The functions of wasmtime-wasi work on the memory that their caller
+  exports.
+- `drc` runs out of memory with garbage that has cycles, and `copying` does
+  not. The documentation of wasmtime says that `copying` is not ready, and
+  spython got a wrong result with it.
 
 ## Modules and names
 
@@ -71,21 +100,47 @@ pub struct Published {
 ```
 
 An import of module `repl` is a name of the session. Every other import is
-the host's, such as WASI. A name that the session does not have, or whose
-type does not match, is a bug of the compiler, and the error says the name.
+the host's: WASI, `env.check_interrupt` and `env.wasm_try`. A name that the
+session does not have, an import whose type does not match, and an export
+that is missing are bugs of the compiler. The error says the name, and comes
+before `run` is called.
 
 The contract of a cell:
 
 - The code of the user runs in `run`, never in the start function. A host in
   the browser can not give WASI to a start function on the memory that the
   module exports (`ENGINE.md` of simplecode).
-- A value that `run` computes goes into a mutable global that starts null.
-- A cell that uses WASI exports its memory as `memory`, and writes out what
-  it keeps in a buffer of its own before `run` returns.
+- A value that `run` computes goes into a mutable global that starts null, or
+  zero for a number. A cell that imports a mutable global declares it with
+  the exact type of the export.
 - The recursive group of a type is the same, member by member and in the
   same order, in every cell that names the type.
 - Two types with the same structure are one type for wasm. A language where
   they differ at run time puts an identity in the object.
+- A cell imports each name once, since the browser refuses the second.
+- A cell calls `env.check_interrupt` at the entry of a function and at the
+  head of a loop, through a counter, and executes `unreachable` when it
+  answers 1. Nothing else stops a cell in the browser. On wasmtime the epoch
+  stops it, and the import answers 0.
+- An exit code goes from 0 to 125, the range of wasmtime-wasi.
+
+### The memory
+
+The first cell of a session that needs a linear memory defines it and
+publishes it, and the later ones import it. A cell that calls WASI also
+exports it as `memory`, since WASI works on the memory that its caller
+exports. A cell that needs no memory has none. srepl treats the memory as any
+other name.
+
+What the memory holds is up to the language. A cell must not overwrite what
+an earlier one keeps there. The runtime of the language can live in the first
+cell, with its data and its stack, and publish its functions. Or each cell
+can carry a copy of the same runtime at the same addresses, if what lasts
+between calls survives the data segments of the next cell.
+
+Text that waits to be written stays in one buffer in the shared memory, or is
+written at once. A language with a buffer writes it out at the end of `run`,
+and after a failure with a cell that does only that.
 
 ### Redefinition
 
@@ -94,8 +149,9 @@ name the user wrote.
 
 - In a language where old code keeps the old definition, such as Gleam, a
   redefinition publishes a new export. Code already linked holds the old one.
-  A compiler that has to import the old one later publishes it under a
-  name that is never used again, such as `repl1.x`.
+  A compiler that has to import the old one later publishes each definition
+  under a second name from the start, one that is never used again, such as
+  `repl1.x`.
 - In a language where old code sees the new definition, such as Python, the
   first definition publishes a mutable global, and the calls read the
   function from it. A redefinition imports the global and writes to it. It
@@ -105,8 +161,10 @@ name the user wrote.
 
 The cells of an input run in order. The names of a cell are published once
 its `run` returns. When a cell traps, throws, exits or is stopped, its names
-are not published, the cells after it do not run, and the session goes on
-with what was published before.
+are not published, the cells after it do not run, and the session can go on
+with what was published before. Whether an exit ends the session is up to the
+language: a `panic` of Gleam exits with 1 and the REPL goes on, and an
+`exit()` of Python ends it.
 
 A language where the effects before a failure stay, such as Python with
 `x = 1` and then `1 / 0` in one input, compiles the input to two cells. The
@@ -114,25 +172,40 @@ first declares the global of `x` and can not fail, and the second writes to
 it. What the global means while it is null is up to the language.
 
 What a cell wrote to the globals and the objects of earlier cells stays
-written after a failure. So does what it printed.
+written after a failure.
 
 ## The interfaces
 
+A session runs cells and knows nothing of inputs:
+
 ```rust
-/// What a language gives to a session.
-pub trait Compiler {
-    /// The cells of `input`, or the reason it does not compile, which the
-    /// compiler has already shown.
-    fn compile(&mut self, input: &str) -> Result<Vec<Cell>, Refused>;
-    /// The first `ran` cells of the last `compile` ended well, so their
-    /// definitions are in scope from now on, and the others are not.
-    fn ran(&mut self, ran: usize);
+impl<R: Runtime> Session<R> {
+    pub fn run(&mut self, cells: &[Cell]) -> Ended;
+}
+
+pub enum Ended {
+    /// Every cell returned. The time is that of the calls of `run`, without
+    /// the instantiation.
+    Returned(Duration),
+    /// The first `ran` cells returned and are published.
+    Stopped { ran: usize, why: Why },
+}
+
+pub enum Why {
+    /// `proc_exit`, with its code.
+    Exit(i32),
+    /// A trap, an exception that nothing caught, or a Stop, with its frames.
+    Trap(Trap),
+    /// A cell that does not compile or link, which is a bug of the compiler.
+    Broken(String),
 }
 ```
 
-`Session<C: Compiler, R: Runtime>` has the table of names and one method that
-runs an input. It gives back how the input ended and the time spent in `run`,
-without the compilation. The language shows a value itself, inside its cell.
+A language compiles an input, calls `Session::run`, and keeps in its scope the
+definitions of the cells that ran. The same call runs what is not an input,
+such as a runtime, a file loaded at the start, or its tests. The language
+writes the message of a failure. A frame names its cell on wasmtime, and the
+browser does not say it. A cell shows the value of an expression itself.
 
 `Runtime` is the trait of `src/loader/runtime.rs` of sc: instantiate a module
 with its imports, find an export, call a function. An implementation runs on
@@ -145,16 +218,35 @@ The shell asks four things of a REPL:
 pub trait Repl {
     fn run(&mut self, input: &str) -> Outcome;
     fn type_of(&mut self, expression: &str) -> Result<String, Refused>;
-    /// What Enter does with the input and the cursor: run it, or open a line
-    /// with an indentation.
     fn enter(&mut self, input: &str, cursor: usize) -> Enter;
     fn complete(&mut self, input: &str, cursor: usize) -> Completion;
 }
+
+/// The REPL has already shown why.
+pub struct Refused;
+
+pub enum Outcome {
+    Ran(Duration),
+    Failed,
+    /// The session is over, with an exit code.
+    Exit(i32),
+}
+
+pub enum Enter {
+    Run,
+    /// Opens a line indented by this many spaces.
+    Open(usize),
+}
+
+pub enum Completion {
+    Nothing,
+    Candidates { start: usize, names: Vec<String> },
+    Indent(usize),
+}
 ```
 
-`Outcome` tells an input that ran, with its time, from one that failed and
-from one that ended the session with an exit code. The shell does not depend
-on `Session` or on wasm, so a REPL that is not on wasm can use it.
+The language implements it over its compiler and its session. The shell does
+not depend on `Session` or on wasm, so a REPL that is not on wasm can use it.
 
 ## The execution layer
 
@@ -163,37 +255,66 @@ These parts come from sc: `src/loader/runtime.rs`, `native.rs`, `host.rs`,
 changes:
 
 - The configuration of wasmtime turns on GC, function references, tail calls
-  and exceptions.
-- WASI also works on the memory that a module exports. The functions of
-  wasmtime-wasi already read the memory that their caller exports, so this
-  case needs no shim.
-- `env.wasm_try`, from `engine/src/webassembly/wasmtime.rs` of sgleam: it
-  calls a function and says whether a stack overflow ended the call.
+  and exceptions, and names the collector.
+- The epoch deadline is set before the first instantiation of a
+  `Session::run`, and not again before each call. wasmtime runs the
+  initializer of a null GC global as code, so a cell with one traps on the
+  runtime of sc. And a Ctrl-C between two cells then stops the second one. A
+  trap in an instantiation is reported as a trap.
+- WASI works on the memory that the caller exports, straight from
+  wasmtime-wasi. The shim of sc for an imported memory stays out.
+- A failure to link keeps the whole chain of errors of wasmtime, which has
+  the name of the import.
+- The runtime takes the size of the wasm stack. 512 KiB, the default, holds
+  about 16,000 calls of a small function. The program that wants more runs
+  the session on a thread with a stack that holds it.
+- `env.wasm_try`, `(funcref, anyref) -> i32`, from
+  `engine/src/webassembly/wasmtime.rs` of sgleam. It calls the function,
+  `[anyref] -> []`, with the value, and answers 1 when a stack overflow ended
+  the call. The part that reads the lines of Gleam stays in sgleam.
+- The runtime of the browser asks `env.check_interrupt` after an
+  `unreachable`, to tell a Stop from a fault. It drops the handles of a cell
+  after its `run`, but for those of the published exports.
+
+A Ctrl-C does not stop a cell that waits in a call of WASI, such as a read of
+stdin, as in sc.
 
 What only the loader of C uses stays out until sc moves: a module compiled
 ahead, reads and writes of a memory, the globals that the runtime makes,
-`env.wasm_stack`, and `InRawMode`, which belongs to the line editor.
+`env.wasm_stack`, WASI on an imported memory, and `InRawMode`, which belongs
+to the line editor.
 
 ## The shell
 
 It has `:help`, `:quit` and `:type`. `:time` is ready for a language to
 register, since sc does not have it. A language registers the rest, such as
-`:debug`, `:undo` or `:theme`. The action of a command gets the REPL, as in
-spython. The three shells differ in small things, and this one:
+`:debug`, `:undo` or `:theme`.
+
+`Shell<R: Repl>` runs an input and answers `Ok`, `Error` or `Quit` with an exit
+code, and gives the names of the commands to the line editor. A command takes
+nothing, a word, or code. For one that takes code, `enter` and `complete` pass
+to the REPL the code alone, with the cursor moved into it. An action gets the
+REPL and returns `Result<Outcome, String>`, so that `:time exit()` ends the
+session. An input that starts with `::` is code, as in C++, and a blank one
+runs nothing. A cursor inside a character goes back to the boundary before
+it.
+
+The three shells differ in small things, and this one:
 
 - writes `<expr>` in the help;
 - writes the errors of a command to stderr, as `ENGINE.md` says of an input
   that fails. sgleam and sc write them to stdout today;
-- takes the two streams as arguments, so that a test reads them.
+- takes the two streams as arguments, so that a test reads them. They carry
+  only what the shell writes.
 
 ## The toy language
 
-It lives in `tests/` and in an example that opens a prompt, and is not part of
-the library. It has what a cell can pass to another and the two kinds of
-redefinition, and nothing else:
+It is a crate of the workspace, `toy/`, that is not published. Its binary
+reads inputs from stdin, on wasmtime and in Deno. It has what a cell can pass
+to another and the two kinds of redefinition, and nothing else:
 
 - `Int` and functions as values, with closures;
-- records, with a subtype;
+- records, `type A(..)`, with a subtype, `type B < A(..)`, and a type test;
 - `let x = e` and `fn f(a: T) -> U = e`, which old code keeps;
 - `var x = e`, `x = e` and `def f(a: T) -> U = e`, which old code sees change;
 - `e`, which shows its value, and `fail`, which traps;
@@ -202,10 +323,20 @@ redefinition, and nothing else:
 It has a type checker, since a WasmGC module needs the types, and writes the
 modules with `wasm-encoder`.
 
-The main test is the definition of a sequential language. For a list of
-phrases, `p; q` in one input, compiled to as few cells as the toy can, prints
-the same and leaves the same state as `p` and `q` in two inputs. The phrases
-come from a generator with a fixed seed. An input that fails is outside the
+The main test is the definition of a sequential language. A generator with a
+fixed seed makes lists of phrases, and three runs of a list print the same:
+
+- all in one input, with as few cells as the toy can;
+- the list cut into inputs at random places;
+- a small evaluator of the syntax tree, which uses no wasm.
+
+Each list ends with phrases that show every name in scope and call every
+function, which is how the states are compared. The generator takes most
+operands from the names already defined, and redefines them often. The test
+fails if too few lists use an old definition after its redefinition. It has
+to be seen failing with each of these on purpose: the first export wins, old
+code reads the new name of a `let`, a `def` publishes a new global, and a
+recursive group in another order. An input that fails is outside the
 property, and has tests of its own.
 
 ## Dependencies
@@ -215,7 +346,7 @@ property, and has tests of its own.
 - `wasmparser`, to list the imports of a cell in their order, which the
   runtime of the browser needs.
 - `libc`, and `windows-sys` on Windows, for Ctrl-C.
-- `wasm-encoder` and `wat`, for the tests only.
+- `wat`, for the tests, and `wasm-encoder`, for the toy.
 
 The native runtime is behind a feature, `native`, on by default, so that the
 browser does not build wasmtime.
@@ -225,20 +356,25 @@ and the calls to `env.wasm_*`.
 
 ## Steps
 
-1. The crate, `flake.nix`, the lints and a `Makefile` with `check`, `test` and
-   `coverage`.
+1. The workspace, `flake.nix`, the lints and a `Makefile` with `check`, `test`
+   and `coverage`. `check` also builds for `wasm32-wasip1` without `native`.
 2. The shell, tested with a REPL that is not on wasm.
-3. The runtime on wasmtime, tested with modules in WAT.
+3. The runtime on wasmtime with the collector `drc`, tested with modules in
+   WAT: a null GC global in the first cell and after a Ctrl-C, a stopped
+   loop, `wasm_try`, and a refused import that is named.
 4. The session, tested with modules in WAT: the last export wins, a cell that
-   fails publishes nothing, a type in another order is refused with the name.
-5. The toy language, the test of `p; q`, and the example.
-6. The runtime of the browser, tested under Deno with the toy compiled to
-   `wasm32-wasip1` and the host of simplecode, `src/wasm_host.ts`. The test
-   finds simplecode by the variable `SIMPLECODE_DIR`, and fails without it. It
-   is not part of the default tests.
-7. Measurements, native and in Deno: the time to instantiate and run a cell,
-   and the memory of a session of 1,000 inputs. On wasmtime, with the
-   collectors `drc` and `copying`, to choose one.
+   fails publishes nothing, a Ctrl-C between two cells stops the second, and
+   two cells write through one memory.
+5. The toy language and the test of `p; q`.
+6. The runtime of the browser, tested in Deno with the toy compiled to
+   `wasm32-wasip1` and the host of simplecode: `src/wasm_host.ts`,
+   `src/wasm_memory.ts` and `src/wasi.ts`. It is not part of the default
+   tests.
+7. Measurements, on wasmtime, in Deno and in Chromium: the time to instantiate
+   and run a cell, and the memory of a session of 1,000 inputs. On wasmtime,
+   also with `copying` and with garbage that has cycles. `copying` is a
+   candidate only if the program that spython found wrong gives the right
+   result.
 
 ## Options
 
@@ -256,17 +392,36 @@ and the calls to `env.wasm_*`.
   the same with no notion of it in srepl.
 - **Publish the names of a cell that failed.** The value may be null, and a
   language that wants the effects can split the input.
-- **One memory for all the cells.** It saves about 1.1 MB per input in sgleam
-  (`plans/009-wasm-browser-repl.md` there), but it needs a change in the
-  linker of the fork of Gleam. It can come later without a change here, as an
-  import of a name of the session.
+- **A memory for each cell.** Chrome allows about 125 in a page, whatever
+  their size, so a session would end after as many inputs. And the buffer of
+  an old cell would keep the text that its functions print later.
+- **A trait for the compiler, which the session calls.** The session would
+  need a second way in for what is not an input, and a way out for `:type`
+  and the completion.
+
+## Open
+
+- **An input is compiled whole before any of it runs.** sgleam compiles each
+  statement after the one before it ran, so `io.println("a")` followed by a
+  type error in the same input prints `a`. With this design it prints only
+  the error, as spython does today.
+- **Where the tests of step 6 find simplecode.** `AGENTS.md` says that no
+  check depends on what is outside the flake. simplecode becomes an input of
+  the flake, or a variable `SIMPLECODE_DIR` names it and is an exception.
+- **The license.**
 
 ## Out of this plan
 
 - The line editor, the highlighting, the themes and the history.
-- The adoption by sgleam, spython and sc. sgleam still needs its fork of the
-  compiler to order the recursive groups and to import from an earlier input,
-  and generic functions compiled again in each input.
+- The adoption by sgleam, spython and sc. The compilers of sgleam and
+  spython have to import the memory, to order the recursive groups and to
+  import from an earlier input. sgleam also compiles its generic functions
+  again in each input.
 - `:undo`.
+- Host functions of a language on wasmtime. sgleam needs
+  `sgleam.stack_overflow`, and an image in the terminal needs `env.draw_svg`.
+  The first adoption adds the way to give them.
+- `Send` on the actions of the commands, which the line editor of sc needs.
+  It is for the stage of the line editor.
 - Freeing the instance of an earlier input. A `Store` of wasmtime keeps every
-  instance until it goes.
+  instance until it goes, and refuses the one after 10,000.
