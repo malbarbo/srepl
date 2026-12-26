@@ -257,12 +257,17 @@ it modules and names.
 
 ### Layout
 
-There is no code yet. `plans/001-first-version.md` has the layout of the
-first version.
+- `src/shell.rs`: the `:` commands, over a trait that a language implements.
 
 ### Commands
 
-The minimum line coverage is 80%.
+`nix develop` gives the tools. In it:
+
+- `make check` runs the formatters and the lints, also of the build for the
+  browser.
+- `make test` runs the default tests.
+- `make coverage` runs them again and fails under the minimum line coverage,
+  which is 80%.
 
 ### Conventions in the code
 

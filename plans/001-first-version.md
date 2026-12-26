@@ -1,6 +1,6 @@
 # The first version of srepl
 
-Status: reviewed
+Status: in progress, from d389479
 
 Two subagents reviewed the draft on 2026-12-26. One ran the runtime of sc and
 the host of simplecode with cells written by hand. It found that Chrome

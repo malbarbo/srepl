@@ -7,7 +7,7 @@ knows nothing of the language, so that
 [sgleam](https://github.com/malbarbo/sgleam),
 [spython](https://github.com/malbarbo/spython) and others can share it.
 
-There is no code yet. The design is in `plans/001-first-version.md`.
+The first version is being written, by `plans/001-first-version.md`.
 
 ## License
 
