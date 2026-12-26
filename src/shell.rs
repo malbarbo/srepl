@@ -100,10 +100,10 @@ pub enum Arg {
     Code,
 }
 
-/// Runs a command, with the REPL, what followed the name, and the stream for
-/// what the command shows. An `Err` is what to tell the user when the command
+/// Runs a command, with the REPL, what followed the name, and the text that the
+/// command shows, to which it adds. An `Err` is what to tell the user when the command
 /// refuses.
-pub type Action<R> = Box<dyn FnMut(&mut R, &str, &mut dyn Write) -> Result<Outcome, String>>;
+pub type Action<R> = Box<dyn FnMut(&mut R, &str, &mut String) -> Result<Outcome, String>>;
 
 /// A command that a language registers with [`Shell::add`].
 pub struct Command<R> {
@@ -126,7 +126,7 @@ pub fn time<R: Repl>() -> Command<R> {
         action: Box::new(|repl, code, out| {
             let outcome = repl.run(code);
             if let Outcome::Ran(elapsed) = outcome {
-                writeln!(out, "Time: {}", format_duration(elapsed)).map_err(|e| e.to_string())?;
+                *out += &format!("Time: {}\n", format_duration(elapsed));
             }
             Ok(outcome)
         }),
@@ -263,13 +263,18 @@ impl<R: Repl> Shell<R> {
                 }
                 Err(Refused) => Ok(Status::Error),
             },
-            Run::Action(action) => match action(&mut self.repl, arg, out) {
-                Ok(outcome) => Ok(outcome.into()),
-                Err(message) => {
-                    writeln!(err, "{message}")?;
-                    Ok(Status::Error)
+            Run::Action(action) => {
+                let mut shown = String::new();
+                let result = action(&mut self.repl, arg, &mut shown);
+                out.write_all(shown.as_bytes())?;
+                match result {
+                    Ok(outcome) => Ok(outcome.into()),
+                    Err(message) => {
+                        writeln!(err, "{message}")?;
+                        Ok(Status::Error)
+                    }
                 }
-            },
+            }
         }
     }
 
@@ -462,7 +467,7 @@ mod tests {
                 if word == "pink" {
                     return Err("Unknown theme: pink.".to_string());
                 }
-                write!(out, "<{word}>").map_err(|e| e.to_string())?;
+                *out += &format!("<{word}>");
                 Ok(Outcome::Ran(Duration::ZERO))
             }),
         });
@@ -625,8 +630,10 @@ mod tests {
                 Ok(())
             }
         }
-        let error = shell().run(":help", &mut Closed, &mut Vec::new());
-        assert_eq!(error.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+        for input in [":help", ":type 1", ":time 1"] {
+            let error = shell().run(input, &mut Closed, &mut Vec::new());
+            assert_eq!(error.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+        }
     }
 
     #[test]
