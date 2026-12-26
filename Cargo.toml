@@ -36,6 +36,8 @@ default = ["native"]
 native = ["dep:libc", "dep:wasmtime", "dep:wasmtime-wasi", "dep:windows-sys"]
 
 [dependencies]
+# Lists the imports of a cell in their order.
+wasmparser = { version = "0.254", default-features = false, features = ["std"] }
 # Runs the cells. Both collectors are in, since `Options` chooses one.
 wasmtime = { version = "48.0.3", default-features = false, features = ["runtime", "std", "cranelift", "gc", "gc-drc", "gc-copying", "parallel-compilation"], optional = true }
 # The WASI of the cells.

@@ -260,6 +260,8 @@ it modules and names.
 - `src/runtime.rs`: the trait of the engine that runs the cells.
   `src/runtime/native.rs` is the one on wasmtime, behind the feature
   `native`.
+- `src/session.rs`: links and runs the cells. Its doc is the contract of a
+  cell.
 - `src/shell.rs`: the `:` commands, over a trait that a language implements.
 
 ### Commands

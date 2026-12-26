@@ -1135,6 +1135,7 @@ name = "srepl"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "wasmparser",
  "wasmtime",
  "wasmtime-wasi",
  "wat",
