@@ -148,9 +148,8 @@ impl Generator {
             5..=6 => self.value(any).map(|(name, e)| Phrase::Var(name, e)),
             7..=9 => {
                 let name = self.name();
-                self.signature()
-                    .and_then(|ty| self.function(name, &ty, any))
-                    .map(Phrase::Fn)
+                let ty = self.signature();
+                self.function(name, &ty, any).map(Phrase::Fn)
             }
             10..=13 => self.assignment(),
             14..=18 => self.def(),
@@ -231,9 +230,9 @@ impl Generator {
         }
     }
 
-    fn signature(&mut self) -> Option<Type> {
+    fn signature(&mut self) -> Type {
         let params = (0..self.random.below(3)).map(|_| self.ty(1)).collect();
-        Some(Type::Fn(params, Box::new(self.ty(1))))
+        Type::Fn(params, Box::new(self.ty(1)))
     }
 
     /// `ty` as it is written, or none if another type took the name of one in
@@ -356,7 +355,7 @@ impl Generator {
             return None;
         }
         let rank = 1 + self.random.below(4);
-        let ty = self.signature()?;
+        let ty = self.signature();
         self.taken = Some(name.clone());
         let function = self.function(name, &ty, rank);
         self.taken = None;
