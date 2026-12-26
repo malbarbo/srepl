@@ -14,7 +14,7 @@ dir=${CARGO_TARGET_DIR:-$root/target}/coverage
 tools=$(rustc --print sysroot)/lib/rustlib/$(rustc --print host-tuple)/bin
 
 export CARGO_TARGET_DIR=$dir
-export RUSTFLAGS="-C instrument-coverage"
+export RUSTC_WORKSPACE_WRAPPER=$root/scripts/instrument.sh
 export LLVM_PROFILE_FILE=$dir/profiles/%p-%m.profraw
 rm -rf "$dir/profiles"
 
@@ -36,7 +36,7 @@ while read -r binary; do
     objects+=(-object "$binary")
 done <<<"$binaries"
 options=(-instr-profile="$dir/merged.profdata" "${objects[@]}"
-    -ignore-filename-regex='/rustc/|/\.cargo/(registry|git)/|/tests/|/examples/|/target/')
+    -ignore-filename-regex="/rustc/|/\.cargo/(registry|git)/|/tests/|/examples/|^$dir/")
 "$tools/llvm-cov" report "${options[@]}"
 "$tools/llvm-cov" export -summary-only "${options[@]}" | python3 -c '
 import json, sys
