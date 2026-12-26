@@ -123,10 +123,8 @@ impl<R: Runtime> Repl for Toy<R> {
     fn complete(&mut self, input: &str, cursor: usize) -> Completion {
         let before = &input[..cursor];
         let start = before
-            .rfind(|c: char| !c.is_ascii_alphanumeric())
-            .map_or(0, |at| {
-                at + before[at..].chars().next().map_or(0, char::len_utf8)
-            });
+            .trim_end_matches(|c: char| c.is_ascii_alphanumeric())
+            .len();
         let word = &before[start..];
         if word.is_empty() {
             return Completion::Nothing;
@@ -157,6 +155,14 @@ mod tests {
     };
     use wasmtime_wasi::WasiCtxBuilder;
     use wasmtime_wasi::p2::pipe::MemoryOutputPipe;
+
+    /// A session, and its output, which has room for `capacity` bytes.
+    fn toy(capacity: usize) -> (Toy<Wasmtime>, MemoryOutputPipe) {
+        let output = MemoryOutputPipe::new(capacity);
+        let wasi = WasiCtxBuilder::new().stdout(output.clone()).build_p1();
+        let runtime = Wasmtime::new(wasi, Options::default()).expect("wasmtime starts");
+        (Toy::new(runtime).expect("the runtime runs"), output)
+    }
 
     /// A cell that puts a letter in the line and does not end it, as one that
     /// is stopped while it shows a value.
@@ -190,10 +196,7 @@ mod tests {
     #[test]
     fn a_text_that_can_not_be_written_does_not_hide_the_failure() {
         // It has no room for a byte.
-        let wasi = WasiCtxBuilder::new()
-            .stdout(MemoryOutputPipe::new(0))
-            .build_p1();
-        let mut toy = Toy::new(Wasmtime::new(wasi, Options::default()).unwrap()).unwrap();
+        let (mut toy, _) = toy(0);
         toy.session.run(&[half_a_line()]);
         let failure = toy.input("def f() -> Int = 1 + f(); f()").unwrap_err();
         let message = failure.to_string();
@@ -205,9 +208,7 @@ mod tests {
 
     #[test]
     fn the_text_of_an_input_that_stops_is_written() {
-        let output = MemoryOutputPipe::new(1024);
-        let wasi = WasiCtxBuilder::new().stdout(output.clone()).build_p1();
-        let mut toy = Toy::new(Wasmtime::new(wasi, Options::default()).unwrap()).unwrap();
+        let (mut toy, output) = toy(1024);
         let ended = toy.session.run(&[half_a_line()]);
         assert!(matches!(ended, Ended::Returned(_)));
         assert_eq!(output.contents(), "");

@@ -2,24 +2,19 @@
 //! in an input of its own.
 #![cfg(feature = "native")]
 
+mod common;
+
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::thread;
 
-use srepl::runtime::native::{Options, Wasmtime};
 use toy::generate::{List, Random};
-use toy::repl::Toy;
-use wasmtime_wasi::WasiCtxBuilder;
-use wasmtime_wasi::p2::pipe::MemoryOutputPipe;
 
 const LISTS: u64 = 200;
 
 /// What the inputs show in a new session.
 fn output(inputs: &[String]) -> String {
-    let output = MemoryOutputPipe::new(1 << 20);
-    let wasi = WasiCtxBuilder::new().stdout(output.clone()).build_p1();
-    let mut toy = Toy::new(Wasmtime::new(wasi, Options::default()).expect("wasmtime starts"))
-        .expect("the runtime runs");
+    let (mut toy, output) = common::toy();
     for input in inputs {
         if let Err(failure) = toy.input(input) {
             panic!("{failure}, in `{input}`");

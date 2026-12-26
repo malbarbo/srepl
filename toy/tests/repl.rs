@@ -2,14 +2,15 @@
 //! and the prompt.
 #![cfg(feature = "native")]
 
+mod common;
+
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-use srepl::runtime::native::{Options, Wasmtime};
+use srepl::runtime::native::Wasmtime;
 use srepl::runtime::{TrapKind, Why};
 use srepl::shell::{Completion, Enter, Refused, Repl};
 use toy::repl::{Failure, Toy};
-use wasmtime_wasi::WasiCtxBuilder;
 use wasmtime_wasi::p2::pipe::MemoryOutputPipe;
 
 struct Session {
@@ -20,11 +21,9 @@ struct Session {
 
 impl Session {
     fn new() -> Session {
-        let output = MemoryOutputPipe::new(1 << 20);
-        let wasi = WasiCtxBuilder::new().stdout(output.clone()).build_p1();
+        let (toy, output) = common::toy();
         Session {
-            toy: Toy::new(Wasmtime::new(wasi, Options::default()).expect("wasmtime starts"))
-                .expect("the runtime runs"),
+            toy,
             output,
             read: 0,
         }
