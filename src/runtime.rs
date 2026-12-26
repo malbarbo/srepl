@@ -62,6 +62,9 @@ pub enum Why {
     /// A module that does not compile or link, which is a bug of the
     /// compiler. The text says what is wrong, with the name of the import.
     Broken(String),
+    /// A runtime that reached a limit of its own and takes no more modules,
+    /// whatever they are. Nothing of the module ran. The text says which limit.
+    Full(String),
 }
 
 impl fmt::Display for Why {
@@ -70,6 +73,7 @@ impl fmt::Display for Why {
             Why::Exit(code) => write!(f, "exit with code {code}"),
             Why::Trap(trap) => f.write_str(&trap.message),
             Why::Broken(message) => f.write_str(message),
+            Why::Full(limit) => write!(f, "the runtime takes no more modules: {limit}"),
         }
     }
 }

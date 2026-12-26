@@ -43,6 +43,7 @@ impl fmt::Display for Failure {
                 TrapKind::Unreachable => f.write_str("failed"),
                 _ => write!(f, "bug: {}", trap.message),
             },
+            Failure::Stopped(why @ Why::Full(_)) => write!(f, "the session is full: {why}"),
             Failure::Stopped(why) => write!(f, "bug: {why}"),
             Failure::Unwritten(why, unwritten) => {
                 let stopped = Failure::Stopped(why.clone());
@@ -78,6 +79,11 @@ impl<R: Runtime> Toy<R> {
                 self.scope = checked.scope;
                 Ok(elapsed)
             }
+            // Nothing ran, so no text is left, and no cell could write it.
+            Ended::Stopped {
+                why: why @ Why::Full(_),
+                ..
+            } => Err(Failure::Stopped(why)),
             Ended::Stopped { why, .. } => {
                 self.scope.skip_ids_of(&checked.scope);
                 match self.session.run(&[compile::flush()]) {
@@ -148,6 +154,7 @@ impl<R: Runtime> Repl for Toy<R> {
 #[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
+    use srepl::runtime::Import;
     use srepl::runtime::native::{Options, Wasmtime};
     use srepl::session::Cell;
     use wasm_encoder::{
@@ -191,6 +198,41 @@ mod tests {
         Cell {
             wasm: module.finish(),
             publishes: Vec::new(),
+        }
+    }
+
+    /// A runtime with room for this many modules, which runs none.
+    struct Room(usize);
+
+    impl Runtime for Room {
+        type Instance = ();
+        type Export = ();
+
+        fn start(&mut self) {}
+
+        fn instantiate(&mut self, _: &[u8], _: &[Import<'_, ()>]) -> Result<(), Why> {
+            self.0 = self.0.checked_sub(1).ok_or(Why::Full("x".to_string()))?;
+            Ok(())
+        }
+
+        fn export(&mut self, (): &(), _: &str) -> Option<()> {
+            Some(())
+        }
+
+        fn call(&mut self, (): &()) -> Result<(), Why> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_full_session_says_so() {
+        // The runtime of the toy is the first module.
+        let mut toy = Toy::new(Room(2)).unwrap();
+        assert!(toy.input("let x = 1").is_ok());
+        for _ in 0..2 {
+            let failure = toy.input("x").unwrap_err();
+            let message = "the session is full: the runtime takes no more modules: x";
+            assert_eq!(failure.to_string(), message);
         }
     }
 

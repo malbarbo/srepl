@@ -149,6 +149,8 @@ impl Runtime for Wasmtime {
             // global with a GC type.
             if ran(&error) {
                 self.stopped(&error)
+            } else if let Some(limit) = error.to_string().strip_prefix(LIMIT) {
+                Why::Full(limit.to_string())
             } else {
                 broken(&error)
             }
@@ -215,6 +217,10 @@ fn wasm_try(
 fn broken(error: &wasmtime::Error) -> Why {
     Why::Broken(format!("{error:#}"))
 }
+
+/// How the message of wasmtime starts when a store has all the instances,
+/// memories or tables that it takes. The error has no type of its own.
+const LIMIT: &str = "resource limit exceeded: ";
 
 /// Returns `true` if `error` comes from code that ran, `false` if it comes from
 /// the linking. wasmtime adds the calls to whatever stops the code, but for the
@@ -291,6 +297,24 @@ mod tests {
         match result {
             Err(Why::Trap(trap)) => trap,
             other => panic!("not a trap: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_limit_of_the_store_is_not_a_broken_module() {
+        let tables = "(table 0 funcref)".repeat(100);
+        for (module, limit) in [("", "instance"), (tables.as_str(), "table")] {
+            let mut runtime = runtime();
+            let wasm = wat::parse_str(format!("(module {module})")).unwrap();
+            // Compiled once, since a session would compile each of the 10,000.
+            let compiled = Module::new(runtime.store.engine(), &wasm).unwrap();
+            while Instance::new(&mut runtime.store, &compiled, &[]).is_ok() {}
+            for _ in 0..2 {
+                match runtime.instantiate(&wasm, &[]) {
+                    Err(Why::Full(message)) => assert!(message.contains(limit), "{message}"),
+                    other => panic!("not full: {other:?}"),
+                }
+            }
         }
     }
 
@@ -563,6 +587,10 @@ mod tests {
     fn a_why_says_what_happened() {
         assert_eq!(Why::Exit(3).to_string(), "exit with code 3");
         assert_eq!(Why::Broken("x".to_string()).to_string(), "x");
+        assert_eq!(
+            Why::Full("x".to_string()).to_string(),
+            "the runtime takes no more modules: x"
+        );
         let trap = trap(run(
             &mut runtime(),
             LOOP.replace("(br $l)", "unreachable").as_str(),
