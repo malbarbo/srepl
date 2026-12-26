@@ -23,7 +23,7 @@ test:
 # The toy in Deno, on the host of simplecode.
 test-web: import-map
 	cargo build -p toy --no-default-features --target $(WASM_TARGET)
-	cargo run -q -p toy --example lists > $(TARGET_DIR)/lists.json
+	cargo run -q -p toy --no-default-features --example lists > $(TARGET_DIR)/lists.json
 	TOY_WASM=$(TARGET_DIR)/$(WASM_TARGET)/debug/toy.wasm \
 	TOY_LISTS=$(TARGET_DIR)/lists.json \
 	deno test $(DENO_FLAGS) --allow-read --allow-env toy/web
