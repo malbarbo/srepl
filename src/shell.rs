@@ -101,8 +101,8 @@ pub enum Arg {
 }
 
 /// Runs a command, with the REPL, what followed the name, and the text that the
-/// command shows, to which it adds. An `Err` is what to tell the user when the command
-/// refuses.
+/// command shows, to which it adds. An `Err` is what to tell the user when the
+/// command refuses.
 pub type Action<R> = Box<dyn FnMut(&mut R, &str, &mut String) -> Result<Outcome, String>>;
 
 /// A command that a language registers with [`Shell::add`].
@@ -133,6 +133,32 @@ pub fn time<R: Repl>() -> Command<R> {
     }
 }
 
+fn quit<R: Repl>() -> Command<R> {
+    Command {
+        name: ":quit",
+        arg: Arg::None,
+        help: "Exit the REPL",
+        action: Box::new(|_, _, _| Ok(Outcome::Exit(0))),
+    }
+}
+
+fn type_<R: Repl>() -> Command<R> {
+    Command {
+        name: ":type",
+        arg: Arg::Code,
+        help: "Show the type of an expression without running it",
+        action: Box::new(|repl, code, out| {
+            Ok(match repl.type_of(code) {
+                Ok(type_) => {
+                    *out += &format!("{type_}\n");
+                    Outcome::Ran(Duration::ZERO)
+                }
+                Err(Refused) => Outcome::Failed,
+            })
+        }),
+    }
+}
+
 /// The commands of a prompt over the REPL `R`.
 pub struct Shell<R> {
     repl: R,
@@ -147,34 +173,26 @@ struct Entry<R> {
 }
 
 enum Run<R> {
+    /// It needs the list of the commands, which an action does not see.
     Help,
-    Quit,
-    Type,
     Action(Action<R>),
 }
 
 impl<R: Repl> Shell<R> {
     /// A shell with `:help`, `:quit` and `:type`.
     pub fn new(repl: R) -> Shell<R> {
-        let entry = |name, arg, help, run| Entry {
-            name,
-            arg,
-            help,
-            run,
-        };
-        Shell {
+        let mut shell = Shell {
             repl,
-            commands: vec![
-                entry(":help", Arg::None, "Show this help", Run::Help),
-                entry(":quit", Arg::None, "Exit the REPL", Run::Quit),
-                entry(
-                    ":type",
-                    Arg::Code,
-                    "Show the type of an expression without running it",
-                    Run::Type,
-                ),
-            ],
-        }
+            commands: vec![Entry {
+                name: ":help",
+                arg: Arg::None,
+                help: "Show this help",
+                run: Run::Help,
+            }],
+        };
+        shell.add(quit());
+        shell.add(type_());
+        shell
     }
 
     /// Registers a command of the language.
@@ -203,11 +221,6 @@ impl<R: Repl> Shell<R> {
             help,
             run: Run::Action(action),
         });
-    }
-
-    /// The REPL.
-    pub fn repl(&mut self) -> &mut R {
-        &mut self.repl
     }
 
     /// The name of each command and what it takes, for a line editor to
@@ -255,14 +268,6 @@ impl<R: Repl> Shell<R> {
                 self.help(out)?;
                 Ok(Status::Ok)
             }
-            Run::Quit => Ok(Status::Quit(0)),
-            Run::Type => match self.repl.type_of(arg) {
-                Ok(type_) => {
-                    writeln!(out, "{type_}")?;
-                    Ok(Status::Ok)
-                }
-                Err(Refused) => Ok(Status::Error),
-            },
             Run::Action(action) => {
                 let mut shown = String::new();
                 let result = action(&mut self.repl, arg, &mut shown);
