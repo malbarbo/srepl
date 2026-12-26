@@ -53,6 +53,10 @@ On 2026-12-26:
    second stage, after a decision about the fork of rustyline that sgleam
    uses.
 5. The project is a repository of its own, called srepl.
+6. An input is compiled whole before any of it runs. sgleam compiles each
+   statement after the one before it ran, so `io.println("a")` followed by a
+   type error in the same input prints `a` today. It will print only the
+   error, as spython does.
 
 ## What was checked
 
@@ -401,10 +405,6 @@ and the calls to `env.wasm_*`.
 
 ## Open
 
-- **An input is compiled whole before any of it runs.** sgleam compiles each
-  statement after the one before it ran, so `io.println("a")` followed by a
-  type error in the same input prints `a`. With this design it prints only
-  the error, as spython does today.
 - **Where the tests of step 6 find simplecode.** `AGENTS.md` says that no
   check depends on what is outside the flake. simplecode becomes an input of
   the flake, or a variable `SIMPLECODE_DIR` names it and is an exception.
@@ -421,6 +421,14 @@ and the calls to `env.wasm_*`.
 - Host functions of a language on wasmtime. sgleam needs
   `sgleam.stack_overflow`, and an image in the terminal needs `env.draw_svg`.
   The first adoption adds the way to give them.
+- A `Runtime` on WAMR, whose start is much faster than that of wasmtime
+  (`plans/done/008-wamr.md` of sgleam). The code of the fork, read on
+  2026-12-26 and not run, shares the memory, the tables, the mutable globals
+  and the GC heap between modules that are instantiated together. It lacks a
+  way to link a new module to instances that already run, and its doc says
+  that a cast fails on an object that another module made, when the type is
+  equal but declared in each. The trait has no type of wasmtime, so that it
+  can be added.
 - `Send` on the actions of the commands, which the line editor of sc needs.
   It is for the stage of the line editor.
 - Freeing the instance of an earlier input. A `Store` of wasmtime keeps every
