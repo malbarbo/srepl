@@ -8,3 +8,7 @@ knows nothing of the language, so that
 [spython](https://github.com/malbarbo/spython) and others can share it.
 
 There is no code yet. The design is in `plans/001-first-version.md`.
+
+## License
+
+MIT, in `LICENSE`.

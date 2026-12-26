@@ -59,6 +59,7 @@ On 2026-12-26:
    error, as spython does.
 7. simplecode is an input of the flake, for the tests of step 6, with its
    version in `flake.lock`.
+8. The license is MIT.
 
 ## What was checked
 
@@ -404,10 +405,6 @@ and the calls to `env.wasm_*`.
 - **A trait for the compiler, which the session calls.** The session would
   need a second way in for what is not an input, and a way out for `:type`
   and the completion.
-
-## Open
-
-- **The license.**
 
 ## Out of this plan
 
