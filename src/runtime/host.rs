@@ -19,8 +19,6 @@
 //! When the status is not [`OK`], its detail is in `vals[0]`, or in `*out`.
 #![expect(unsafe_code, reason = "the imports of the host are C functions")]
 
-use std::rc::Rc;
-
 use super::{Frame, Import, Runtime, Trap, TrapKind, Why};
 
 /// An import of `wasm_instantiate`: `kind` 0 is what the host gives, and 1 the
@@ -60,22 +58,13 @@ unsafe extern "C" {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Host;
 
-/// An instance or an export, which the host keeps until the last clone goes.
-#[derive(Clone, Debug)]
-pub struct Handle(Rc<Raw>);
-
+/// An instance or an export, which the host keeps until it is dropped.
 #[derive(Debug)]
-struct Raw(u32);
+pub struct Handle(u32);
 
-impl Drop for Raw {
+impl Drop for Handle {
     fn drop(&mut self) {
         wasm_drop(self.0);
-    }
-}
-
-impl Handle {
-    fn new(raw: u32) -> Handle {
-        Handle(Rc::new(Raw(raw)))
     }
 }
 
@@ -92,7 +81,7 @@ impl Runtime for Host {
                 Import::Host => Slot { kind: 0, value: 0 },
                 Import::Export(handle) => Slot {
                     kind: 1,
-                    value: handle.0.0,
+                    value: handle.0,
                 },
             })
             .collect();
@@ -108,15 +97,15 @@ impl Runtime for Host {
             )
         };
         match status {
-            OK => Ok(Handle::new(out)),
+            OK => Ok(Handle(out)),
             _ => Err(why(status, out.into())),
         }
     }
 
     fn export(&mut self, instance: &Handle, name: &str) -> Option<Handle> {
         // SAFETY: the host reads `len` bytes.
-        let handle = unsafe { wasm_export(instance.0.0, name.as_ptr(), name.len()) };
-        (handle != 0).then(|| Handle::new(handle))
+        let handle = unsafe { wasm_export(instance.0, name.as_ptr(), name.len()) };
+        (handle != 0).then(|| Handle(handle))
     }
 
     fn call(&mut self, func: &Handle) -> Result<(), Why> {
@@ -124,7 +113,7 @@ impl Runtime for Host {
         let mut detail = 0;
         // SAFETY: the host reads `sig_len` bytes. The function takes and gives
         // no value, so the host writes only the detail.
-        match unsafe { wasm_call(func.0.0, sig.as_ptr(), sig.len(), &mut detail) } {
+        match unsafe { wasm_call(func.0, sig.as_ptr(), sig.len(), &mut detail) } {
             OK => Ok(()),
             status => Err(why(status, detail)),
         }

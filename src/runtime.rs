@@ -20,7 +20,7 @@ pub trait Runtime {
 
     /// What an instance exports: a function, a global, a memory, a table or a
     /// tag. It is valid for as long as the runtime lives.
-    type Export: Clone;
+    type Export;
 
     /// Begins a run of the user. A Stop that came before is forgotten, and one
     /// that comes from here on stops the code of any instantiation and call,
