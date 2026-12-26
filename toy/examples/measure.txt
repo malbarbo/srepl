@@ -1,0 +1,5 @@
+let a = 1
+def f(n: Int) -> Int = n + a
+var g = |n: Int| f(n) * 2
+g(3)
+type A(n: Int); let r = A(g(1)); r is A

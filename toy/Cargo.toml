@@ -9,6 +9,10 @@ publish = false
 [lints]
 workspace = true
 
+[[example]]
+name = "measure"
+required-features = ["native"]
+
 [features]
 default = ["native"]
 # The cells run on wasmtime, and not on the wasm of the host.

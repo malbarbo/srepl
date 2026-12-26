@@ -4,7 +4,7 @@ WASM_TARGET = wasm32-wasip1
 IMPORT_MAP = $(TARGET_DIR)/import_map.json
 DENO_FLAGS = --config toy/web/deno.json --import-map $(IMPORT_MAP)
 
-.PHONY: check test test-web coverage import-map
+.PHONY: check test test-web measure coverage import-map
 
 # The formatters, the lints, and the build that a browser runs, which has no
 # wasmtime.
@@ -27,6 +27,16 @@ test-web: import-map
 	TOY_WASM=$(TARGET_DIR)/$(WASM_TARGET)/debug/toy.wasm \
 	TOY_LISTS=$(TARGET_DIR)/lists.json \
 	deno test $(DENO_FLAGS) --allow-read --allow-env toy/web
+
+# The time and the memory of a session, on wasmtime, in Deno and, if CHROMIUM
+# names a browser, in a page.
+measure: import-map
+	cargo build -q --release -p toy --no-default-features --target $(WASM_TARGET)
+	cargo build -q --release -p toy --example measure
+	cargo run -q --release -p toy --example measure -- drc
+	cargo run -q --release -p toy --example measure -- copying
+	TOY_WASM=$(TARGET_DIR)/$(WASM_TARGET)/release/toy.wasm IMPORT_MAP=$(IMPORT_MAP) \
+	deno run $(DENO_FLAGS) -A toy/web/measure.ts
 
 import-map:
 	@test -n "$(SIMPLECODE)" || { echo "SIMPLECODE is not set: run in nix develop" >&2; exit 1; }
