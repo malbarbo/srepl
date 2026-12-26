@@ -83,7 +83,9 @@ pub struct Trap {
     pub kind: TrapKind,
     /// The words of the runtime.
     pub message: String,
-    /// The calls that were running, innermost first.
+    /// The calls that were running, innermost first. In a browser, the calls of
+    /// the engine that ran the cell come after those of the cell, and the
+    /// browser can leave out the last ones.
     pub frames: Vec<Frame>,
 }
 
