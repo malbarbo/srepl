@@ -7,7 +7,10 @@ knows nothing of the language, so that
 [sgleam](https://github.com/malbarbo/sgleam),
 [spython](https://github.com/malbarbo/spython) and others can share it.
 
-The first version is being written, by `plans/001-first-version.md`.
+A language implements the trait `Repl` of `src/shell.rs`, and runs its cells
+with the `Session` of `src/session.rs`, whose doc says what a cell is. The
+module runs on wasmtime, or on the wasm of a browser. `toy/` is a small language
+that does all of it: `cargo run -p toy` starts its REPL.
 
 ## License
 

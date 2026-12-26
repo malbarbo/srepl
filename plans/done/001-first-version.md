@@ -1,6 +1,6 @@
 # The first version of srepl
 
-Status: in progress, from d389479
+Status: done, 2026-12-26, from d389479 to 180ff35
 
 Two subagents reviewed the draft on 2026-12-26. One ran the runtime of sc and
 the host of simplecode with cells written by hand. It found that Chrome
@@ -429,3 +429,66 @@ and the calls to `env.wasm_*`.
   It is for the stage of the line editor.
 - Freeing the instance of an earlier input. A `Store` of wasmtime keeps every
   instance until it goes, and refuses the one after 10,000.
+
+## What landed
+
+The seven steps, on 2026-12-26. The default tests cover 98.8% of the lines.
+
+The details that the implementation decided:
+
+- An instance and an export are types of each `Runtime`, and not numbers. The
+  one of the browser tells the host when it is dropped, so the session drops
+  nothing by hand.
+- `Runtime::start` sets the epoch, and `Session::run` calls it once.
+- A frame has the name of the module, from the name section, so a compiler
+  names the cell there.
+- `Trap` has no address of a memory fault, which only the loader of C uses.
+- The session refuses a cell that imports a name twice, on every runtime.
+- The action of a command also gets the text that it shows, to which it adds,
+  since `:time` and `:theme` write a line. The shell writes it.
+- `Shell::run` returns an `io::Result`, for a stream that can not be written.
+- `Options` chooses the size of the stack and the collector. The default is
+  `drc`.
+- The toy tells two record types with the same structure apart by a second type
+  in the recursive group of each, and not by a value in the object. The first
+  field of a record is the function that shows it.
+- The toy compiles an input to one cell, so an input that fails defines nothing.
+- The flake takes the Rust of `rust-overlay`, as that of spython, since the one
+  of nixpkgs has no standard library for `wasm32-wasip1`.
+
+The main test was seen failing with each of the four mistakes of "The toy
+language". It ran also with `copying`, on 1,000 lists, and passed.
+
+### The measurements
+
+1,000 inputs of the toy, in a release build, by `make measure`, run four times.
+The machine had a load of about 50 on 20 cores, and the time of a run changed up
+to 2.6 times, so the time is the lowest of the four, and only its order of
+magnitude counts. It does not tell the two collectors apart.
+
+| | an input | the part of the instantiation | memory of an input |
+|---|---:|---:|---:|
+| wasmtime, `drc` | 0.70 ms | 0.68 ms | 30 to 32 KiB |
+| wasmtime, `copying` | 0.73 ms | 0.71 ms | 29 to 31 KiB |
+| Deno | 0.08 ms | 0.03 ms | 23 to 24 KiB |
+| Chromium | 0.11 ms | 0.06 ms | 26 to 34 KiB |
+
+The memory of the process after a cell that makes objects that point to
+themselves, and keeps none:
+
+| objects | `drc` | `copying` |
+|---|---:|---:|
+| 1 million | 77 MiB | 45 MiB |
+| 10 million | 351 MiB | 45 MiB |
+| 100 million | 3.0 GiB | 45 MiB |
+
+`copying` is not a candidate yet: the program that spython found wrong was not
+kept, so nobody ran it here.
+
+### What was left out
+
+Each has a line in `PENDING.md`: `copying`, the limit of instances of wasmtime,
+the parallel compilation, the export of `wasmtime-wasi`, the Ctrl-C of Windows
+and a browser other than Chromium. The review also found that a toy input with
+very many nested parentheses ends the process. It stays so, since the toy is
+only for tests.
