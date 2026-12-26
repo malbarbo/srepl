@@ -9,9 +9,7 @@ use std::time::{Duration, Instant};
 use srepl::runtime::native::{Collector, Options, Wasmtime};
 use srepl::runtime::{Import, Runtime};
 use srepl::session::{Cell, Ended, Session};
-use toy::check::{Scope, check};
-use toy::compile;
-use toy::syntax::parse;
+use toy::repl::Toy;
 use wasm_encoder::{
     BlockType, CodeSection, ExportKind, ExportSection, FieldType, Function, FunctionSection,
     HeapType, Module, RefType, StorageType, TypeSection, ValType,
@@ -21,12 +19,10 @@ use wasmtime_wasi::WasiCtxBuilder;
 /// An input of each kind, one a line. `toy/web/measure.ts` runs the same.
 const INPUTS: &str = include_str!("measure.txt");
 
-/// Counts the time of the instantiations, which has that of the compilation,
-/// and of the calls.
+/// Counts the time of the instantiations, which has that of the compilation.
 struct Timed {
     inner: Wasmtime,
     instantiate: Duration,
-    call: Duration,
 }
 
 impl Runtime for &mut Timed {
@@ -53,10 +49,7 @@ impl Runtime for &mut Timed {
     }
 
     fn call(&mut self, func: &Self::Export) -> Result<(), srepl::runtime::Why> {
-        let start = Instant::now();
-        let result = self.inner.call(func);
-        self.call += start.elapsed();
-        result
+        self.inner.call(func)
     }
 }
 
@@ -85,35 +78,27 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut timed = Timed {
         inner: Wasmtime::new(WasiCtxBuilder::new().build_p1(), options)?,
         instantiate: Duration::ZERO,
-        call: Duration::ZERO,
     };
-    let mut session = Session::new(&mut timed);
-    run(&mut session, compile::runtime())?;
+    let mut toy = Toy::new(&mut timed)?;
     println!("start: {:?}, {} KiB", start.elapsed(), resident()?);
 
     let before = resident()?;
-    let (mut compile, mut slowest) = (Duration::ZERO, Duration::ZERO);
-    let mut scope = Scope::default();
+    let (mut call, mut slowest) = (Duration::ZERO, Duration::ZERO);
     let start = Instant::now();
-    for (index, input) in INPUTS.lines().cycle().take(count).enumerate() {
+    for input in INPUTS.lines().cycle().take(count) {
         let start = Instant::now();
-        let checked = check(&parse(input)?, &scope)?;
-        let cell = compile::compile(&checked, &format!("input {index}"));
-        compile += start.elapsed();
-        run(&mut session, cell)?;
-        scope = checked.scope;
+        call += toy.input(input).map_err(|failure| failure.to_string())?;
         slowest = slowest.max(start.elapsed());
     }
     let total = start.elapsed();
     let memory = resident()? - before;
-    drop(session);
+    drop(toy);
     let each = |time: Duration| time / count as u32;
     println!(
-        "{count} inputs: each {:?} (the toy {:?}, instantiate {:?}, call {:?}), slowest {slowest:?}",
+        "{count} inputs: each {:?} (instantiate {:?}, call {:?}), slowest {slowest:?}",
         each(total),
-        each(compile),
         each(timed.instantiate),
-        each(timed.call),
+        each(call),
     );
     println!("memory: {memory} KiB, {} KiB each", memory / count);
 
@@ -172,12 +157,5 @@ fn cycles(objects: i32) -> Cell {
     Cell {
         wasm: module.finish(),
         publishes: Vec::new(),
-    }
-}
-
-fn run<R: Runtime>(session: &mut Session<R>, cell: Cell) -> Result<(), Box<dyn Error>> {
-    match session.run(&[cell]) {
-        Ended::Returned(_) => Ok(()),
-        Ended::Stopped { why, .. } => Err(why.into()),
     }
 }
