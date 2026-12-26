@@ -274,12 +274,17 @@ impl Builder {
             applies: HashMap::new(),
         };
         let check = builder.types.function(&[], &[ValType::I32]);
-        let int = builder.types.function(&[ValType::I64], &[]);
-        let put = builder.types.function(&[ValType::I32], &[]);
-        let line = builder.types.function(&[], &[]);
         builder.import_function("env", "check_interrupt", check);
-        for (name, ty) in RT.iter().zip([int, put, SHOW, line]) {
-            builder.import_function("repl", name, ty);
+        // wasmtime compiles code for each type of function that a cell has, so
+        // one that shows nothing does not have those of the runtime.
+        let shows = |phrase: &Phrase| matches!(phrase, Phrase::Show(_) | Phrase::Type(_));
+        if input.phrases.iter().any(shows) {
+            let int = builder.types.function(&[ValType::I64], &[]);
+            let put = builder.types.function(&[ValType::I32], &[]);
+            let line = builder.types.function(&[], &[]);
+            for (name, ty) in RT.iter().zip([int, put, SHOW, line]) {
+                builder.import_function("repl", name, ty);
+            }
         }
         for record in &input.made {
             let index = builder.import_function("repl", &show_name(&record.name), SHOW);
