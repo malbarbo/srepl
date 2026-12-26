@@ -64,6 +64,21 @@ Deno.test("a Stop ends an input that shows a value", () => {
   assertEquals(err, "interrupted\n");
 });
 
+Deno.test("a Stop is one also when the host does not know the trap", () => {
+  const { err } = run(module, [forever, "f()"], {
+    stop: (input, asked) => input === 2 && asked > 1000,
+    wrap: (env, memory) => ({
+      ...env,
+      wasm_call: (func, sig, len, vals) => {
+        const status = env.wasm_call(func, sig, len, vals);
+        if (status === 1) memory.setU64(vals, 0n);
+        return status;
+      },
+    }),
+  });
+  assertEquals(err, "interrupted\n");
+});
+
 Deno.test("a trap of the program after no Stop is not one", () => {
   const { err } = run(module, ["fail"], { stop: () => false });
   assertEquals(err, "failed\n");

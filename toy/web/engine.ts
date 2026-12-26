@@ -12,8 +12,8 @@ export interface Options {
   // The input that is about to run, counted from 1, and how many times the
   // cells asked for a Stop since it was read. Returns `true` for a Stop.
   stop?(input: number, asked: number): boolean;
-  // Changes the imports of the engine.
-  wrap?(env: Env): Env;
+  // Changes the imports of the engine, whose memory is `memory`.
+  wrap?(env: Env, memory: WasmMemory): Env;
   // Called before each input is read.
   before?(input: number): void;
 }
@@ -81,7 +81,7 @@ export function run(
     check_interrupt: () => checkInterrupt() ? 1 : 0,
   };
   const instance: WebAssembly.Instance = new WebAssembly.Instance(module, {
-    env: options.wrap?.(env) ?? env,
+    env: options.wrap?.(env, memory) ?? env,
     wasi_snapshot_preview1: wasi,
   });
   try {

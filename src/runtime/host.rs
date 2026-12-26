@@ -138,8 +138,12 @@ fn why(status: i32, detail: u64) -> Why {
         TRAP | STOP => Why::Trap(Trap {
             kind: match kind(detail) {
                 _ if status == STOP => TrapKind::Interrupt,
-                // A cell stops itself with it when the user asks for a Stop.
-                TrapKind::Unreachable if check_interrupt() == 1 => TrapKind::Interrupt,
+                // A cell stops itself with `unreachable` when the user asks for
+                // a Stop. The host knows a trap by the words of the browser, and
+                // one with words it does not know is `Other`.
+                TrapKind::Unreachable | TrapKind::Other if check_interrupt() == 1 => {
+                    TrapKind::Interrupt
+                }
                 kind => kind,
             },
             message: message(),
