@@ -27,6 +27,8 @@ for line in sys.stdin:
     if message.get("profile", {}).get("test") and message.get("executable"):
         print(message["executable"])
 ')
+# The tests of the toy start its binary, which writes profiles too.
+binaries+=$'\n'$dir/debug/toy
 
 "$tools/llvm-profdata" merge -sparse "$dir"/profiles/*.profraw -o "$dir/merged.profdata"
 objects=()

@@ -264,6 +264,11 @@ it modules and names.
   cell.
 - `src/shell.rs`: the `:` commands, over a trait that a language implements.
 
+- `toy/`: a small sequential language that tests srepl, with its REPL. The main
+  test, `toy/tests/sequential.rs`, compares an input with the same phrases cut
+  into many, and with an evaluator that uses no wasm. `toy/src/syntax.rs` has
+  the grammar.
+
 ### Commands
 
 `nix develop` gives the tools. In it:

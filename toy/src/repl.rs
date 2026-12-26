@@ -1,0 +1,192 @@
+//! The REPL of the language, over any runtime.
+
+use std::fmt;
+use std::time::Duration;
+
+use srepl::runtime::{Runtime, TrapKind, Why};
+use srepl::session::{Ended, Session};
+use srepl::shell::{Completion, Enter, Outcome, Refused, Repl};
+
+use crate::check::{Scope, check, type_of};
+use crate::syntax::{KEYWORDS, open_parentheses, parse, parse_expr};
+use crate::{Refusal, compile};
+
+/// The state of a session: the names and their types here, and the values and
+/// the functions in the cells.
+pub struct Toy<R: Runtime> {
+    session: Session<R>,
+    scope: Scope,
+    /// Counts the inputs, to name their cells.
+    inputs: usize,
+}
+
+/// Why an input did not run to its end.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// Nothing ran.
+    Refused(Refusal),
+    /// It ran in part. Its names are not defined, and what it wrote to the
+    /// earlier ones stays.
+    Stopped(Why),
+}
+
+impl fmt::Display for Failure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Failure::Refused(refusal) => write!(f, "error: {refusal}"),
+            Failure::Stopped(Why::Trap(trap)) => match trap.kind {
+                TrapKind::Interrupt => f.write_str("interrupted"),
+                TrapKind::StackOverflow => f.write_str("stack overflow"),
+                TrapKind::Unreachable => f.write_str("failed"),
+                _ => write!(f, "bug: {}", trap.message),
+            },
+            Failure::Stopped(why) => write!(f, "bug: {why}"),
+        }
+    }
+}
+
+impl<R: Runtime> Toy<R> {
+    /// A session with no names. An `Err` is a runtime that can not run the
+    /// first cell.
+    pub fn new(runtime: R) -> Result<Toy<R>, Why> {
+        let mut session = Session::new(runtime);
+        match session.run(&[compile::runtime()]) {
+            Ended::Returned(_) => Ok(Toy {
+                session,
+                scope: Scope::default(),
+                inputs: 0,
+            }),
+            Ended::Stopped { why, .. } => Err(why),
+        }
+    }
+
+    /// Runs an input, all of it in one cell.
+    pub fn input(&mut self, input: &str) -> Result<Duration, Failure> {
+        let phrases = parse(input).map_err(Failure::Refused)?;
+        let checked = check(&phrases, &self.scope).map_err(Failure::Refused)?;
+        self.inputs += 1;
+        let cell = compile::compile(&checked, &format!("input {}", self.inputs));
+        match self.session.run(&[cell]) {
+            Ended::Returned(elapsed) => {
+                self.scope = checked.scope;
+                Ok(elapsed)
+            }
+            Ended::Stopped { why, .. } => {
+                self.scope.skip_ids_of(&checked.scope);
+                match self.session.run(&[compile::flush()]) {
+                    Ended::Returned(_) => Err(Failure::Stopped(why)),
+                    Ended::Stopped { why, .. } => Err(Failure::Stopped(why)),
+                }
+            }
+        }
+    }
+}
+
+impl<R: Runtime> Repl for Toy<R> {
+    fn run(&mut self, input: &str) -> Outcome {
+        match self.input(input) {
+            Ok(elapsed) => Outcome::Ran(elapsed),
+            Err(failure) => {
+                eprintln!("{failure}");
+                Outcome::Failed
+            }
+        }
+    }
+
+    fn type_of(&mut self, expression: &str) -> Result<String, Refused> {
+        match parse_expr(expression).and_then(|expr| type_of(&expr, &self.scope)) {
+            Ok(ty) => Ok(ty.to_string()),
+            Err(refusal) => {
+                eprintln!("error: {refusal}");
+                Err(Refused)
+            }
+        }
+    }
+
+    /// An input goes on in the next line while a parenthesis is open.
+    fn enter(&mut self, input: &str, cursor: usize) -> Enter {
+        match open_parentheses(input) {
+            0 => Enter::Run,
+            _ => Enter::Open(2 * open_parentheses(&input[..cursor])),
+        }
+    }
+
+    fn complete(&mut self, input: &str, cursor: usize) -> Completion {
+        let before = &input[..cursor];
+        let start = before
+            .rfind(|c: char| !c.is_ascii_alphanumeric())
+            .map_or(0, |at| {
+                at + before[at..].chars().next().map_or(0, char::len_utf8)
+            });
+        let word = &before[start..];
+        if word.is_empty() {
+            return Completion::Nothing;
+        }
+        let (values, types) = (self.scope.values.keys(), self.scope.types.keys());
+        let mut names: Vec<String> = values
+            .chain(types)
+            .cloned()
+            .chain(KEYWORDS.iter().map(|k| k.to_string()))
+            .filter(|name| name.starts_with(word))
+            .collect();
+        names.sort();
+        if names.is_empty() {
+            return Completion::Nothing;
+        }
+        Completion::Candidates { start, names }
+    }
+}
+
+#[cfg(all(test, feature = "native"))]
+mod tests {
+    use super::*;
+    use srepl::runtime::native::{Options, Wasmtime};
+    use srepl::session::Cell;
+    use wasm_encoder::{
+        CodeSection, EntityType, ExportKind, ExportSection, Function, FunctionSection,
+        ImportSection, Module, TypeSection, ValType,
+    };
+    use wasmtime_wasi::WasiCtxBuilder;
+    use wasmtime_wasi::p2::pipe::MemoryOutputPipe;
+
+    /// A cell that puts a letter in the line and does not end it, as one that
+    /// is stopped while it shows a value.
+    fn half_a_line() -> Cell {
+        let mut types = TypeSection::new();
+        types.ty().function([ValType::I32], []);
+        types.ty().function([], []);
+        let mut imports = ImportSection::new();
+        imports.import("repl", "rt.put", EntityType::Function(0));
+        let mut functions = FunctionSection::new();
+        functions.function(1);
+        let mut exports = ExportSection::new();
+        exports.export("run", ExportKind::Func, 1);
+        let mut run = Function::new([]);
+        run.instructions().i32_const('x' as i32).call(0).end();
+        let mut code = CodeSection::new();
+        code.function(&run);
+        let mut module = Module::new();
+        module
+            .section(&types)
+            .section(&imports)
+            .section(&functions)
+            .section(&exports)
+            .section(&code);
+        Cell {
+            wasm: module.finish(),
+            publishes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_text_of_an_input_that_stops_is_written() {
+        let output = MemoryOutputPipe::new(1024);
+        let wasi = WasiCtxBuilder::new().stdout(output.clone()).build_p1();
+        let mut toy = Toy::new(Wasmtime::new(wasi, Options::default()).unwrap()).unwrap();
+        let ended = toy.session.run(&[half_a_line()]);
+        assert!(matches!(ended, Ended::Returned(_)));
+        assert_eq!(output.contents(), "");
+        assert!(toy.input("fail").is_err());
+        assert_eq!(output.contents(), "x");
+    }
+}

@@ -1261,6 +1261,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "toy"
+version = "0.1.0"
+dependencies = [
+ "srepl",
+ "wasm-encoder",
+ "wasmtime-wasi",
+]
+
+[[package]]
 name = "tracing"
 version = "0.1.44"
 source = "registry+https://github.com/rust-lang/crates.io-index"
