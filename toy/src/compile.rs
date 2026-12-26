@@ -51,10 +51,7 @@ fn reference(ty: u32, nullable: bool) -> ValType {
 /// The type of a global that starts null.
 fn nullable(ty: ValType) -> ValType {
     match ty {
-        ValType::Ref(ty) => ValType::Ref(RefType {
-            nullable: true,
-            ..ty
-        }),
+        ValType::Ref(ty) => ValType::Ref(ty.nullable(true)),
         number => number,
     }
 }
@@ -228,8 +225,7 @@ struct Builder {
     imports: ImportSection,
     /// How many functions the cell imports.
     imported: u32,
-    /// The type, the name and the code of each function of the cell. A
-    /// function gets its index before it gets its code.
+    /// The type, the name and the code of each function of the cell.
     functions: Vec<(u32, String, Function)>,
     globals: GlobalSection,
     /// How many globals there are, with the imported ones.
@@ -251,15 +247,15 @@ struct Builder {
 /// trap say.
 pub fn compile(input: &Checked, name: &str) -> Cell {
     let mut builder = Builder::new(input);
-    let run = builder.function(&[], &[], "run");
     let mut body = Function::new([]);
     builder.check(&mut body.instructions());
     for phrase in &input.phrases {
         builder.phrase(phrase, &mut body.instructions());
     }
     body.instructions().end();
-    builder.functions[run as usize].2 = body;
-    builder.finish(input, name)
+    let ty = builder.types.function(&[], &[]);
+    let run = builder.function(ty, "run", body);
+    builder.finish(input, name, run)
 }
 
 impl Builder {
@@ -341,16 +337,10 @@ impl Builder {
         self.global_count - 1
     }
 
-    /// Adds a function with no code yet, and returns its place in `functions`.
-    fn function(&mut self, params: &[ValType], results: &[ValType], name: &str) -> u32 {
-        let ty = self.types.function(params, results);
-        self.function_of(ty, name)
-    }
-
-    fn function_of(&mut self, ty: u32, name: &str) -> u32 {
-        self.functions
-            .push((ty, name.to_string(), Function::new([])));
-        self.functions.len() as u32 - 1
+    /// Adds a function, and returns its index in the module.
+    fn function(&mut self, ty: u32, name: &str, code: Function) -> u32 {
+        self.functions.push((ty, name.to_string(), code));
+        self.imported + self.functions.len() as u32 - 1
     }
 
     /// Asks for a Stop once in a while.
@@ -419,17 +409,16 @@ impl Builder {
     /// The function of a `fn` or of a `def`.
     fn named_function(&mut self, binding: &Binding, body: &Expr) -> u32 {
         let ty = self.types.plain(&binding.ty);
-        let function = self.function_of(ty, &binding.name);
-        self.body(function, body, Around::Plain);
-        self.imported + function
+        let code = self.body(body, Around::Plain);
+        self.function(ty, &binding.name, code)
     }
 
-    fn body(&mut self, function: u32, body: &Expr, around: Around) {
+    fn body(&mut self, body: &Expr, around: Around) -> Function {
         let mut code = Function::new([]);
         self.check(&mut code.instructions());
         self.expr(body, around, &mut code.instructions());
         code.instructions().end();
-        self.functions[function as usize].2 = code;
+        code
     }
 
     /// The function that shows the records of a type.
@@ -452,9 +441,7 @@ impl Builder {
         }
         text(")", &mut sink);
         sink.end();
-        let function = self.function_of(SHOW, &show_name(&record.name));
-        self.functions[function as usize].2 = code;
-        self.imported + function
+        self.function(SHOW, &show_name(&record.name), code)
     }
 
     /// The function that calls a `fn` or a `def` of the type `ty` as a value,
@@ -477,9 +464,7 @@ impl Builder {
             .struct_get(environment, 1)
             .call_ref(plain)
             .end();
-        let function = self.function_of(closure - 1, "wrapper");
-        self.functions[function as usize].2 = code;
-        let wrapper = (self.imported + function, environment);
+        let wrapper = (self.function(closure - 1, "wrapper", code), environment);
         self.wrappers.insert(ty.clone(), wrapper);
         wrapper
     }
@@ -505,10 +490,10 @@ impl Builder {
             .struct_get(closure, 0)
             .return_call_ref(closure - 1)
             .end();
-        let function = self.function(&params, &[result], "apply");
-        self.functions[function as usize].2 = code;
-        self.applies.insert(ty.clone(), self.imported + function);
-        self.imported + function
+        let plain = self.types.function(&params, &[result]);
+        let apply = self.function(plain, "apply", code);
+        self.applies.insert(ty.clone(), apply);
+        apply
     }
 
     fn all(&mut self, exprs: &[Expr], around: Around, code: &mut InstructionSink<'_>) {
@@ -583,9 +568,8 @@ impl Builder {
                 let closure = self.types.closure(&expr.ty);
                 let kept: Vec<ValType> = captures.iter().map(|c| self.types.value(&c.ty)).collect();
                 let environment = self.types.environment(closure, &kept);
-                let function = self.function_of(closure - 1, "closure");
-                self.body(function, body, Around::Closure(environment));
-                code.ref_func(self.imported + function);
+                let body = self.body(body, Around::Closure(environment));
+                code.ref_func(self.function(closure - 1, "closure", body));
                 self.all(captures, around, code);
                 code.struct_new(environment);
             }
@@ -614,10 +598,10 @@ impl Builder {
 
     /// Puts the sections together, and publishes the last definition of each
     /// name.
-    fn finish(self, input: &Checked, name: &str) -> Cell {
+    fn finish(self, input: &Checked, name: &str, run: u32) -> Cell {
         let mut exports = ExportSection::new();
         let mut publishes = Vec::new();
-        exports.export("run", ExportKind::Func, self.imported);
+        exports.export("run", ExportKind::Func, run);
         let mut publish = |name: String, kind, index| {
             let export = format!("export {name}");
             exports.export(&export, kind, index);
