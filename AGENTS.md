@@ -259,7 +259,8 @@ it modules and names.
 
 - `src/runtime.rs`: the trait of the engine that runs the cells.
   `src/runtime/native.rs` is the one on wasmtime, behind the feature
-  `native`.
+  `native`. `src/runtime/host.rs` is the one of an engine that is a wasm
+  module, on the host of simplecode, whose `ENGINE.md` describes it.
 - `src/session.rs`: links and runs the cells. Its doc is the contract of a
   cell.
 - `src/shell.rs`: the `:` commands, over a trait that a language implements.
@@ -267,7 +268,7 @@ it modules and names.
 - `toy/`: a small sequential language that tests srepl, with its REPL. The main
   test, `toy/tests/sequential.rs`, compares an input with the same phrases cut
   into many, and with an evaluator that uses no wasm. `toy/src/syntax.rs` has
-  the grammar.
+  the grammar. `toy/web/` runs the toy in Deno, on the host of simplecode.
 
 ### Commands
 
@@ -276,6 +277,9 @@ it modules and names.
 - `make check` runs the formatters and the lints, also of the build for the
   browser.
 - `make test` runs the default tests.
+- `make test-web` runs the toy in Deno. It takes a few seconds after a build of
+  its own. Run it after a change to the runtime, the session or the toy, and at
+  the end of a plan.
 - `make coverage` runs them again and fails under the minimum line coverage,
   which is 80%.
 
@@ -287,8 +291,11 @@ it modules and names.
 
 ### Exceptions
 
-`unsafe` is used in `src/runtime/ctrl_c.rs`, since the handler of a signal is
-installed with a C call.
+`unsafe` is used in two places:
+
+- `src/runtime/ctrl_c.rs`, since the handler of a signal is installed with a C
+  call;
+- `src/runtime/host.rs`, since the imports of the host take pointers.
 
 ### Commits
 

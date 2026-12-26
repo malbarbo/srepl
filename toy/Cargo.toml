@@ -9,11 +9,6 @@ publish = false
 [lints]
 workspace = true
 
-[[bin]]
-name = "toy"
-path = "src/main.rs"
-required-features = ["native"]
-
 [features]
 default = ["native"]
 # The cells run on wasmtime, and not on the wasm of the host.

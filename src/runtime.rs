@@ -1,9 +1,12 @@
 //! What a session asks of the engine that runs its cells.
 //!
-//! [`native`] is the one on wasmtime.
+//! `native` is the one on wasmtime, and `host` the one of an engine that is a
+//! wasm module.
 
 #[cfg(feature = "native")]
 mod ctrl_c;
+#[cfg(target_family = "wasm")]
+pub mod host;
 #[cfg(feature = "native")]
 pub mod native;
 

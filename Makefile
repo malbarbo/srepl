@@ -1,15 +1,37 @@
-.PHONY: check test test-web coverage
+TARGET_DIR = $(or $(CARGO_TARGET_DIR),target)
+WASM_TARGET = wasm32-wasip1
+# Says where the flake put simplecode, whose name TypeScript imports.
+IMPORT_MAP = $(TARGET_DIR)/import_map.json
+DENO_FLAGS = --config toy/web/deno.json --import-map $(IMPORT_MAP)
+
+.PHONY: check test test-web coverage import-map
 
 # The formatters, the lints, and the build that a browser runs, which has no
 # wasmtime.
-check:
+check: import-map
 	cargo fmt --all -- --check
 	cargo clippy --workspace --all-targets -- -D warnings
-	cargo clippy --workspace --no-default-features --target wasm32-wasip1 -- -D warnings
+	cargo clippy --workspace --no-default-features --target $(WASM_TARGET) -- -D warnings
 	nixfmt --check flake.nix
+	deno fmt --check toy/web
+	deno lint toy/web
+	deno check $(DENO_FLAGS) toy/web
 
 test:
 	cargo test --workspace
+
+# The toy in Deno, on the host of simplecode.
+test-web: import-map
+	cargo build -p toy --no-default-features --target $(WASM_TARGET)
+	cargo run -q -p toy --example lists > $(TARGET_DIR)/lists.json
+	TOY_WASM=$(TARGET_DIR)/$(WASM_TARGET)/debug/toy.wasm \
+	TOY_LISTS=$(TARGET_DIR)/lists.json \
+	deno test $(DENO_FLAGS) --allow-read --allow-env toy/web
+
+import-map:
+	@test -n "$(SIMPLECODE)" || { echo "SIMPLECODE is not set: run in nix develop" >&2; exit 1; }
+	@mkdir -p $(TARGET_DIR)
+	@echo '{"imports": {"simplecode/": "file://$(SIMPLECODE)/src/"}}' > $(IMPORT_MAP)
 
 coverage:
 	scripts/coverage.sh

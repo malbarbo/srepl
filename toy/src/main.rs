@@ -9,6 +9,7 @@ use srepl::runtime::Runtime;
 use srepl::shell::{Enter, Shell, Status, time};
 use toy::repl::Toy;
 
+#[cfg(feature = "native")]
 fn runtime() -> Result<impl Runtime, Box<dyn Error>> {
     use srepl::runtime::native::{Options, Wasmtime};
     let wasi = wasmtime_wasi::WasiCtxBuilder::new()
@@ -17,6 +18,11 @@ fn runtime() -> Result<impl Runtime, Box<dyn Error>> {
     let runtime = Wasmtime::new(wasi, Options::default())?;
     runtime.stop_on_ctrl_c();
     Ok(runtime)
+}
+
+#[cfg(not(feature = "native"))]
+fn runtime() -> Result<impl Runtime, Box<dyn Error>> {
+    Ok(srepl::runtime::host::Host)
 }
 
 fn main() -> Result<ExitCode, Box<dyn Error>> {
