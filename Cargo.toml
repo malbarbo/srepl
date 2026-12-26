@@ -11,6 +11,12 @@ undocumented_unsafe_blocks = "deny"
 # A panic reaches the user of a REPL as the end of the session.
 unwrap_used = "deny"
 
+# The tests compile thousands of small modules, which Cranelift without
+# optimizations makes too slow.
+[profile.dev.package."*"]
+opt-level = 1
+debug = false
+
 [package]
 name = "srepl"
 version = "0.1.0"
@@ -22,3 +28,28 @@ publish = false
 
 [lints]
 workspace = true
+
+[features]
+default = ["native"]
+# The runtime on wasmtime. An engine that is a wasm module turns it off, and
+# runs its cells with the wasm of its host.
+native = ["dep:libc", "dep:wasmtime", "dep:wasmtime-wasi", "dep:windows-sys"]
+
+[dependencies]
+# Runs the cells. Both collectors are in, since `Options` chooses one.
+wasmtime = { version = "48.0.3", default-features = false, features = ["runtime", "std", "cranelift", "gc", "gc-drc", "gc-copying", "parallel-compilation"], optional = true }
+# The WASI of the cells.
+wasmtime-wasi = { version = "48.0.3", default-features = false, features = ["p1"], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+# The handler of Ctrl-C.
+libc = { version = "0.2", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+# The handler of Ctrl-C.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"], optional = true }
+
+[dev-dependencies]
+# The tests write their cells in the text format. The version of the
+# wasm-encoder that wasmtime has.
+wat = "=1.254.0"

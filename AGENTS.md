@@ -257,6 +257,9 @@ it modules and names.
 
 ### Layout
 
+- `src/runtime.rs`: the trait of the engine that runs the cells.
+  `src/runtime/native.rs` is the one on wasmtime, behind the feature
+  `native`.
 - `src/shell.rs`: the `:` commands, over a trait that a language implements.
 
 ### Commands
@@ -274,6 +277,11 @@ it modules and names.
 - No type, name or message of srepl mentions a language that uses it. What
   one language needs goes in that language, or in srepl in a form that any
   language can use.
+
+### Exceptions
+
+`unsafe` is used in `src/runtime/ctrl_c.rs`, since the handler of a signal is
+installed with a C call.
 
 ### Commits
 

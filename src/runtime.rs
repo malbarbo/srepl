@@ -1,0 +1,123 @@
+//! What a session asks of the engine that runs its cells.
+//!
+//! [`native`] is the one on wasmtime.
+
+#[cfg(feature = "native")]
+mod ctrl_c;
+#[cfg(feature = "native")]
+pub mod native;
+
+use std::fmt;
+
+/// An engine that runs modules, and keeps what they export for the modules
+/// that come later.
+pub trait Runtime {
+    /// A module that was instantiated.
+    type Instance;
+
+    /// What an instance exports: a function, a global, a memory, a table or a
+    /// tag. It is valid for as long as the runtime lives.
+    type Export: Clone;
+
+    /// Begins a run of the user. A Stop that came before is forgotten, and one
+    /// that comes from here on stops the code of any instantiation and call,
+    /// until the next `start`. Nothing runs before the first one.
+    fn start(&mut self);
+
+    /// Compiles a module and instantiates it with `imports`, one for each
+    /// import of the module, in its order.
+    fn instantiate(
+        &mut self,
+        wasm: &[u8],
+        imports: &[Import<'_, Self::Export>],
+    ) -> Result<Self::Instance, Why>;
+
+    /// What `instance` exports as `name`.
+    fn export(&mut self, instance: &Self::Instance, name: &str) -> Option<Self::Export>;
+
+    /// Calls `func`, a function of type `[] -> []`.
+    fn call(&mut self, func: &Self::Export) -> Result<(), Why>;
+}
+
+/// The value of an import of [`Runtime::instantiate`].
+#[derive(Clone, Copy, Debug)]
+pub enum Import<'a, E> {
+    /// What the runtime gives for the name of the import: a function of WASI,
+    /// `env.check_interrupt` or `env.wasm_try`.
+    Host,
+    /// An export of an earlier instance.
+    Export(&'a E),
+}
+
+/// Why a module did not run to its end.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// `proc_exit`, with its code.
+    Exit(i32),
+    /// A trap, an exception that nothing caught, or a Stop.
+    Trap(Trap),
+    /// A module that does not compile or link, which is a bug of the
+    /// compiler. The text says what is wrong, with the name of the import.
+    Broken(String),
+}
+
+impl fmt::Display for Why {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Why::Exit(code) => write!(f, "exit with code {code}"),
+            Why::Trap(trap) => f.write_str(&trap.message),
+            Why::Broken(message) => f.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for Why {}
+
+/// Code that stopped before its end.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Trap {
+    /// What stopped it.
+    pub kind: TrapKind,
+    /// The words of the runtime.
+    pub message: String,
+    /// The calls that were running, innermost first.
+    pub frames: Vec<Frame>,
+}
+
+/// What stopped the code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrapKind {
+    /// A Stop of the user, such as a Ctrl-C.
+    Interrupt,
+    /// The calls filled the stack.
+    StackOverflow,
+    /// An access outside a linear memory.
+    MemoryOutOfBounds,
+    /// An integer division by zero.
+    IntegerDivisionByZero,
+    /// An integer division whose result does not fit.
+    IntegerOverflow,
+    /// An indirect call of a function of another type.
+    BadSignature,
+    /// An indirect call of an empty element of a table.
+    IndirectCallToNull,
+    /// An access outside a table.
+    TableOutOfBounds,
+    /// The instruction `unreachable`.
+    Unreachable,
+    /// Anything else, such as an exception that nothing caught. The message
+    /// says it.
+    Other,
+}
+
+/// A call that was running when the code stopped.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Frame {
+    /// The name of the module, from its name section. A browser does not say
+    /// it.
+    pub module: Option<String>,
+    /// The name of the function, from the name section.
+    pub func: Option<String>,
+    /// The offset of the code in the bytes of the module.
+    pub offset: Option<usize>,
+}
