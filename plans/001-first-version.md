@@ -57,6 +57,8 @@ On 2026-12-26:
    statement after the one before it ran, so `io.println("a")` followed by a
    type error in the same input prints `a` today. It will print only the
    error, as spython does.
+7. simplecode is an input of the flake, for the tests of step 6, with its
+   version in `flake.lock`.
 
 ## What was checked
 
@@ -405,9 +407,6 @@ and the calls to `env.wasm_*`.
 
 ## Open
 
-- **Where the tests of step 6 find simplecode.** `AGENTS.md` says that no
-  check depends on what is outside the flake. simplecode becomes an input of
-  the flake, or a variable `SIMPLECODE_DIR` names it and is an exception.
 - **The license.**
 
 ## Out of this plan
