@@ -729,7 +729,10 @@ impl Failure {
             return Failure::NotLinked(import.map_or_else(|| error.to_string(), another_type));
         }
         match text {
-            "allocate memory failed" => Failure::NoMemory(text.to_string()),
+            "allocate memory failed"
+            | "allocate linear memory failed"
+            | "failed to allocate bitmaps"
+            | "too many linked functions" => Failure::NoMemory(text.to_string()),
             _ if kind(text) != TrapKind::Other || is_full_heap(text) => {
                 Failure::Ran(text.to_string())
             }
@@ -1353,7 +1356,13 @@ mod tests {
             of("create struct object failed"),
             ran("create struct object failed")
         );
-        let memory = "allocate memory failed".to_string();
-        assert_eq!(of(&memory), Failure::NoMemory(memory));
+        for text in [
+            "allocate memory failed",
+            "allocate linear memory failed",
+            "failed to allocate bitmaps",
+            "too many linked functions",
+        ] {
+            assert_eq!(of(text), Failure::NoMemory(text.to_string()));
+        }
     }
 }
