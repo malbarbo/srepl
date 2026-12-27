@@ -79,9 +79,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         Some("copying") => measure(wasmtime(Collector::Copying)),
         // What the cells write goes nowhere, as on wasmtime.
         Some("wamr") => measure(|| {
-            let options = wamr::Options {
+            let wasi = wamr::Wasi {
                 stdout: File::options().write(true).open("/dev/null")?,
-                ..wamr::Options::inherit_stdio()?
+                ..wamr::Wasi::inherit_stdio()?
+            };
+            let options = wamr::Options {
+                wasi: Some(wasi),
+                ..wamr::Options::default()
             };
             Ok(wamr::Wamr::new(options)?)
         }),

@@ -40,7 +40,7 @@ mod native {
 #[cfg(feature = "wamr")]
 mod wamr {
     use super::{Engine, Output};
-    use srepl::runtime::wamr::{Options, Wamr};
+    use srepl::runtime::wamr::{Options, Wamr, Wasi};
     use std::fs::{self, File};
     use std::io::{Read, Seek};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -48,9 +48,13 @@ mod wamr {
     impl Engine for Wamr {
         fn with_output() -> (Wamr, Output) {
             let (stdout, output) = file();
-            let options = Options {
+            let wasi = Wasi {
                 stdout,
-                ..Options::inherit_stdio().expect("the process has a stdio")
+                ..Wasi::inherit_stdio().expect("the process has a stdio")
+            };
+            let options = Options {
+                wasi: Some(wasi),
+                ..Options::default()
             };
             (Wamr::new(options).expect("WAMR starts"), output)
         }

@@ -35,6 +35,17 @@ pub struct Options {
     /// calls touch takes memory. A call from a cell to another, and one of
     /// `env.wasm_try`, also take the stack of the thread.
     pub max_wasm_stack: u32,
+    /// The bytes of stack for the instantiation of a cell, with its start
+    /// function and its constants. A cell whose functions another one calls
+    /// keeps as many bytes of address space.
+    pub start_stack: u32,
+    /// The WASI of the cells. Without it a cell has of WASI only `proc_exit`.
+    pub wasi: Option<Wasi>,
+}
+
+/// What the cells see through WASI.
+#[derive(Debug)]
+pub struct Wasi {
     /// The stdin of the cells.
     pub stdin: File,
     /// The stdout of the cells.
@@ -59,13 +70,33 @@ pub struct Dir {
     pub guest: String,
 }
 
-impl Options {
-    /// The stdin, the stdout and the stderr of the process, 64 MiB of stack, and
-    /// no argument, variable or directory.
-    pub fn inherit_stdio() -> io::Result<Options> {
-        let file = |fd: &dyn AsFd| fd.as_fd().try_clone_to_owned().map(File::from);
-        Ok(Options {
+impl Default for Options {
+    /// 64 MiB of stack, 64 KiB of it for an instantiation, and no WASI.
+    fn default() -> Options {
+        Options {
             max_wasm_stack: 64 << 20,
+            start_stack: 64 << 10,
+            wasi: None,
+        }
+    }
+}
+
+impl Options {
+    /// The default ones, with [`Wasi::inherit_stdio`].
+    pub fn inherit_stdio() -> io::Result<Options> {
+        Ok(Options {
+            wasi: Some(Wasi::inherit_stdio()?),
+            ..Options::default()
+        })
+    }
+}
+
+impl Wasi {
+    /// The stdin, the stdout and the stderr of the process, and no argument,
+    /// variable or directory.
+    pub fn inherit_stdio() -> io::Result<Wasi> {
+        let file = |fd: &dyn AsFd| fd.as_fd().try_clone_to_owned().map(File::from);
+        Ok(Wasi {
             stdin: file(&io::stdin())?,
             stdout: file(&io::stdout())?,
             stderr: file(&io::stderr())?,
@@ -97,12 +128,15 @@ pub struct Wamr {
     modules: Vec<LoadedModule>,
     session: u64,
     max_wasm_stack: u32,
+    start_stack: u32,
+    /// The cells have the WASI of WAMR.
+    has_wasi: bool,
     /// A Stop that the cells did not see yet.
     stop: Arc<AtomicBool>,
     /// The call that a [`Wamr::stopper`] ends.
     running: Arc<Running>,
-    /// The cells use their descriptors.
-    _stdio: [File; 3],
+    /// The WASI of the cells uses their descriptors.
+    _stdio: Option<[File; 3]>,
 }
 
 /// An instance of a [`Wamr`], good for no other.
@@ -132,66 +166,31 @@ impl Wamr {
             max_wasm_stack: options.max_wasm_stack,
             stop: Arc::new(AtomicBool::new(false)),
             running: Arc::default(),
-            _stdio: [options.stdin, options.stdout, options.stderr],
+            start_stack: options.start_stack,
+            has_wasi: options.wasi.is_some(),
+            _stdio: None,
         };
-        let texts = |texts: Vec<String>| -> Result<Vec<CString>, StartError> {
-            let text = |text| CString::new(text).map_err(|e| StartError(e.to_string()));
-            texts.into_iter().map(text).collect()
-        };
-        let args = texts(options.args)?;
-        let env = texts(
-            options
-                .env
-                .iter()
-                .map(|(name, value)| format!("{name}={value}"))
-                .collect(),
-        )?;
-        let dirs = options.dirs.into_iter().map(|dir| {
-            // WAMR takes the two paths in one text, and cuts it at the first
-            // `::`.
-            dir.host
-                .to_str()
-                .map(|host| format!("{}::{host}", dir.guest))
-                .filter(|dirs| dirs.find("::") == Some(dir.guest.len()))
-                .ok_or_else(|| StartError(format!("WAMR can not name {dir:?}")))
-        });
-        let dirs = texts(dirs.collect::<Result<_, _>>()?)?;
-        let pointers = |texts: &[CString]| -> Vec<*const c_char> {
-            texts.iter().map(|t| t.as_ptr()).collect()
-        };
-        let (mut args, mut env, mut dirs) = (pointers(&args), pointers(&env), pointers(&dirs));
-
-        let failed = |why: Why| StartError(why.to_string());
         let empty = Relinked {
             wasm: b"\0asm\x01\0\0\0".to_vec(),
             names: Vec::new(),
             imports: Vec::new(),
         };
+        let failed = |why: Why| StartError(why.to_string());
         let (first, _) = LoadedModule::load(empty, &wamr.name(0)).map_err(failed)?;
         let module = first.module;
         wamr.modules.push(first);
-        let instance_args = InstanceArgs::new().map_err(failed)?;
-        let [stdin, stdout, stderr] = [0, 1, 2].map(|i: usize| wamr._stdio[i].as_raw_fd().into());
-        // SAFETY: the arguments are alive, and each list has the length given.
-        // WAMR only reads the texts, and only in the instantiation.
-        unsafe {
-            let p = instance_args.0;
-            wasm_runtime_instantiation_args_set_wasi_arg(
-                p,
-                args.as_mut_ptr().cast(),
-                args.len() as i32,
-            );
-            wasm_runtime_instantiation_args_set_wasi_env(p, env.as_mut_ptr(), env.len() as u32);
-            wasm_runtime_instantiation_args_set_wasi_dir(
-                p,
-                null_mut(),
-                0,
-                dirs.as_mut_ptr(),
-                dirs.len() as u32,
-            );
-            wasm_runtime_instantiation_args_set_wasi_stdio(p, stdin, stdout, stderr);
-        }
-        wamr.modules[0].instance = Some(instance_args.instantiate(module).map_err(StartError)?);
+        let args = InstanceArgs::new(options.start_stack).map_err(failed)?;
+        let instance = match options.wasi {
+            None => args.instantiate(module).map_err(StartError)?,
+            Some(wasi) => {
+                let texts = WasiTexts::new(&wasi)?;
+                wamr._stdio = Some([wasi.stdin, wasi.stdout, wasi.stderr]);
+                let stdio = wamr._stdio.as_ref().expect("the files of above");
+                args.instantiate_with_wasi(module, &texts, stdio)
+                    .map_err(StartError)?
+            }
+        };
+        wamr.modules[0].instance = Some(instance);
         Ok(wamr)
     }
 
@@ -334,12 +333,12 @@ impl Runtime for Wamr {
             })
             .collect();
         let relinked = relink(wasm, origins).map_err(Why::Broken)?;
-        host_has(&relinked.imports)?;
+        host_has(&relinked.imports, self.has_wasi)?;
         let index = self.modules.len();
         let (loaded, links) = LoadedModule::load(relinked, &self.name(index))?;
         let module = loaded.module;
         check_funcs(module, &links)?;
-        let args = InstanceArgs::new()?;
+        let args = InstanceArgs::new(self.start_stack)?;
         let first = self.modules[0].instance.expect("the runtime started");
         // SAFETY: the arguments and the instance are alive.
         if !unsafe { wasm_runtime_instantiation_args_set_linked_inst(args.0, first) } {
@@ -565,11 +564,22 @@ fn register(
     unsafe { wasm_runtime_register_natives(module.as_ptr(), symbol, 1) }
 }
 
+/// The functions of the host that are not of the WASI of WAMR.
+const OF_SREPL: [(&str, &str); 3] = [
+    ("env", "check_interrupt"),
+    ("env", "wasm_try"),
+    ("wasi_snapshot_preview1", "proc_exit"),
+];
+
 /// Refuses an import that the host was asked for and does not have. WAMR would
 /// run the cell until it called it.
-fn host_has(imports: &[Linked]) -> Result<(), Why> {
+fn host_has(imports: &[Linked], has_wasi: bool) -> Result<(), Why> {
     for import in imports.iter().filter(|import| import.origin.is_none()) {
+        let of_srepl = (import.module.as_str(), import.name.as_str());
         let has = import.kind == Kind::Func
+            && (has_wasi || OF_SREPL.contains(&of_srepl))
+            // WAMR gives `f` for `_f` too.
+            && !import.name.starts_with('_')
             && match (
                 CString::new(import.module.as_str()),
                 CString::new(import.name.as_str()),
@@ -675,19 +685,93 @@ impl Drop for LoadedModule {
     }
 }
 
+/// The texts of a [`Wasi`], as WAMR takes them.
+struct WasiTexts {
+    args: Vec<CString>,
+    env: Vec<CString>,
+    dirs: Vec<CString>,
+}
+
+impl WasiTexts {
+    fn new(wasi: &Wasi) -> Result<WasiTexts, StartError> {
+        let text = |text: String| CString::new(text).map_err(|e| StartError(e.to_string()));
+        let env = wasi
+            .env
+            .iter()
+            .map(|(name, value)| format!("{name}={value}"));
+        let dirs = wasi.dirs.iter().map(|dir| {
+            // WAMR takes the two paths in one text, and cuts it at the first
+            // `::`.
+            dir.host
+                .to_str()
+                .map(|host| format!("{}::{host}", dir.guest))
+                .filter(|dirs| dirs.find("::") == Some(dir.guest.len()))
+                .ok_or_else(|| StartError(format!("WAMR can not name {dir:?}")))
+                .and_then(text)
+        });
+        Ok(WasiTexts {
+            args: wasi
+                .args
+                .iter()
+                .cloned()
+                .map(text)
+                .collect::<Result<_, _>>()?,
+            env: env.map(text).collect::<Result<_, _>>()?,
+            dirs: dirs.collect::<Result<_, _>>()?,
+        })
+    }
+}
+
 /// The arguments of an instantiation.
 struct InstanceArgs(*mut InstantiationArgs);
 
 impl InstanceArgs {
-    fn new() -> Result<InstanceArgs, Why> {
+    /// The ones of an instantiation with `stack` bytes of stack.
+    fn new(stack: u32) -> Result<InstanceArgs, Why> {
         let mut args = null_mut();
         // SAFETY: WAMR writes `args` if it returns `true`.
         if !unsafe { wasm_runtime_instantiation_args_create(&mut args) } {
             return Err(Why::Full("no memory for the arguments".to_string()));
         }
         // SAFETY: the arguments are alive.
-        unsafe { wasm_runtime_instantiation_args_set_default_stack_size(args, INSTANCE_STACK) };
+        unsafe { wasm_runtime_instantiation_args_set_default_stack_size(args, stack) };
         Ok(InstanceArgs(args))
+    }
+
+    /// Makes an instance of `module`, whose cells see `texts` and `stdio`. An
+    /// `Err` is the text of WAMR.
+    fn instantiate_with_wasi(
+        &self,
+        module: *mut Module,
+        texts: &WasiTexts,
+        stdio: &[File; 3],
+    ) -> Result<*mut Instance, String> {
+        let pointers = |texts: &[CString]| -> Vec<*const c_char> {
+            texts.iter().map(|t| t.as_ptr()).collect()
+        };
+        let [mut args, mut env, mut dirs] =
+            [&texts.args, &texts.env, &texts.dirs].map(|texts| pointers(texts));
+        let [stdin, stdout, stderr] = stdio.each_ref().map(|file| file.as_raw_fd().into());
+        // SAFETY: the arguments are alive, and each list has the length given.
+        // WAMR only reads the texts, and only in the instantiation.
+        unsafe {
+            let p = self.0;
+            wasm_runtime_instantiation_args_set_wasi_arg(
+                p,
+                args.as_mut_ptr().cast(),
+                args.len() as i32,
+            );
+            wasm_runtime_instantiation_args_set_wasi_env(p, env.as_mut_ptr(), env.len() as u32);
+            wasm_runtime_instantiation_args_set_wasi_dir(
+                p,
+                null_mut(),
+                0,
+                dirs.as_mut_ptr(),
+                dirs.len() as u32,
+            );
+            wasm_runtime_instantiation_args_set_wasi_stdio(p, stdin, stdout, stderr);
+        }
+        self.instantiate(module)
     }
 
     /// Makes an instance of `module`. An `Err` is the text of WAMR.
@@ -974,11 +1058,6 @@ extern "C" fn srepl_wamr_record_nothing(_: *mut ExecEnv) -> bool {
 /// `env.wasm_try` stops at would copy a stack with hundreds of thousands.
 const MAX_FRAMES: usize = 1024;
 
-/// The stack that WAMR gives to an instance, where only a start function runs.
-/// The address space of each would not hold a long session with that of
-/// [`Options::max_wasm_stack`].
-const INSTANCE_STACK: u32 = 64 << 10;
-
 /// `WASM_LOG_LEVEL_FATAL`.
 const LOG_LEVEL_FATAL: u32 = 0;
 /// `WASM_IMPORT_EXPORT_KIND_FUNC`.
@@ -1173,6 +1252,18 @@ mod tests {
         Options::inherit_stdio().unwrap()
     }
 
+    /// The WASI of [`options`].
+    fn wasi() -> Wasi {
+        Wasi::inherit_stdio().unwrap()
+    }
+
+    fn with_wasi(wasi: Wasi) -> Options {
+        Options {
+            wasi: Some(wasi),
+            ..Options::default()
+        }
+    }
+
     fn with(options: Options) -> Wamr {
         let mut runtime = Wamr::new(options).unwrap();
         runtime.start();
@@ -1200,10 +1291,10 @@ mod tests {
     /// Runs `wat`, a form of [`LOOP`], with a Stop that comes after its byte.
     fn stopped(wat: &str) -> (Wamr, Trap) {
         let (mut reader, writer) = io::pipe().unwrap();
-        let mut runtime = with(Options {
+        let mut runtime = with(with_wasi(Wasi {
             stdout: File::from(OwnedFd::from(writer)),
-            ..options()
-        });
+            ..wasi()
+        }));
         let flag = runtime.stop.clone();
         let stop = thread::spawn(move || {
             reader.read_exact(&mut [0]).unwrap();
@@ -1347,11 +1438,11 @@ mod tests {
 
     #[test]
     fn the_cells_see_the_arguments_and_the_environment() {
-        let mut runtime = with(Options {
+        let mut runtime = with(with_wasi(Wasi {
             args: vec!["toy".to_string(), "x".to_string()],
             env: vec![("A".to_string(), "bc".to_string())],
-            ..options()
-        });
+            ..wasi()
+        }));
         // Each text ends in a 0.
         assert_eq!(run(&mut runtime, 1, &sizes("args_sizes_get", 2, 6)), Ok(()));
         assert_eq!(
@@ -1366,10 +1457,10 @@ mod tests {
             host: PathBuf::from(env!("CARGO_MANIFEST_DIR")),
             guest: "/src".to_string(),
         };
-        let mut runtime = with(Options {
+        let mut runtime = with(with_wasi(Wasi {
             dirs: vec![dir],
-            ..options()
-        });
+            ..wasi()
+        }));
         // The first descriptor after the stdio is the directory.
         let opens = r#"(module (import "wasi_snapshot_preview1" "path_open"
                 (func $open (param i32 i32 i32 i32 i32 i64 i64 i32 i32) (result i32)))
@@ -1407,10 +1498,10 @@ mod tests {
                 host: host.into(),
                 guest: guest.to_string(),
             };
-            let options = Options {
+            let options = with_wasi(Wasi {
                 dirs: vec![dir],
-                ..options()
-            };
+                ..wasi()
+            });
             Wamr::new(options).map(drop).unwrap_err().to_string()
         };
         let message = start("/there/is/no/such", "/");
@@ -1631,5 +1722,54 @@ mod tests {
         ] {
             assert_eq!(kind(exception), TrapKind::FullHeap, "{exception}");
         }
+    }
+
+    #[test]
+    fn without_wasi_a_cell_has_only_proc_exit() {
+        let mut runtime = with(Options::default());
+        for name in ["fd_close", "args_sizes_get"] {
+            let wat = format!(
+                r#"(module (import "wasi_snapshot_preview1" "{name}"
+                    (func (param i32 i32) (result i32))) (func (export "run")))"#
+            );
+            let why = run(&mut runtime, 1, &wat).unwrap_err();
+            assert!(matches!(why, Why::NoImport { .. }), "{why:?}");
+        }
+        let exits = r#"(module
+            (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
+            (memory (export "memory") 1) (func (export "run") (call $exit (i32.const 3))))"#;
+        assert_eq!(run(&mut runtime, 1, exits), Err(Why::Exit(3)));
+        drop(runtime);
+        // The stdio of the process is still open.
+        Wasi::inherit_stdio().unwrap();
+    }
+
+    #[test]
+    fn an_import_with_a_line_before_its_name_is_another() {
+        let wat = r#"(module (import "env" "_check_interrupt" (func (result i32)))
+            (func (export "run")))"#;
+        let why = run(&mut with(options()), 1, wat).unwrap_err();
+        assert!(matches!(why, Why::NoImport { .. }), "{why:?}");
+    }
+
+    #[test]
+    fn a_large_constant_takes_the_start_stack_of_the_options() {
+        // Its 10,000 objects are on the stack until the array has them.
+        let objects = "struct.new_default $t\n".repeat(10_000);
+        let wat = format!(
+            r#"(module (type $t (struct)) (type $list (array (ref $t)))
+                (global $l (mut (ref null $list)) (ref.null $list))
+                (func $start {objects} array.new_fixed $list 10000 global.set $l) (start $start)
+                (func (export "run")))"#
+        );
+        let start = |start_stack| {
+            let options = Options {
+                start_stack,
+                ..Options::default()
+            };
+            run(&mut with(options), 0, &wat)
+        };
+        assert_eq!(trap(start(64 << 10)).kind, TrapKind::StackOverflow);
+        assert_eq!(start(1 << 20), Ok(()));
     }
 }
