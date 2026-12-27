@@ -2,15 +2,19 @@ TARGET_DIR = $(or $(CARGO_TARGET_DIR),target)
 WASM_TARGET = wasm32-wasip1
 # Says where the flake put simplecode, whose name TypeScript imports.
 IMPORT_MAP = $(TARGET_DIR)/import_map.json
+# The builds for this machine have both of its runtimes. scripts/coverage.sh uses
+# the same.
+export CARGO_FLAGS = --workspace --features srepl/wamr
 DENO_FLAGS = --config toy/web/deno.json --import-map $(IMPORT_MAP)
 
 .PHONY: check test test-web measure coverage import-map
 
-# The formatters, the lints, and the build that a browser runs, which has no
-# wasmtime.
+# The formatters, the lints, and the builds with other features: WAMR alone, and
+# what a browser runs, which has neither WAMR nor wasmtime.
 check: import-map
 	cargo fmt --all -- --check
-	cargo clippy --workspace --all-targets -- -D warnings
+	cargo clippy $(CARGO_FLAGS) --all-targets -- -D warnings
+	cargo clippy -p srepl --no-default-features --features wamr --all-targets -- -D warnings
 	cargo clippy --workspace --no-default-features --target $(WASM_TARGET) -- -D warnings
 	nixfmt --check flake.nix
 	deno fmt --check toy/web
@@ -18,7 +22,7 @@ check: import-map
 	deno check $(DENO_FLAGS) toy/web
 
 test:
-	cargo test --workspace
+	cargo test $(CARGO_FLAGS)
 
 # The toy in Deno, on the host of simplecode.
 test-web: import-map

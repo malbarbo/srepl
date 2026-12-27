@@ -21,7 +21,7 @@
 //!   them apart by itself.
 //! - It calls `env.check_interrupt`, `[] -> [i32]`, at the entry of a function
 //!   and at the head of a loop, through a counter, and executes `unreachable`
-//!   when the answer is 1. In a browser nothing else stops a cell.
+//!   when the answer is 1. In a browser and on WAMR nothing else stops a cell.
 //! - It exits with a code from 0 to 125.
 //! - It gives its name in the name section, if the frames of a [`Trap`] have
 //!   to say which cell they are in.
@@ -167,13 +167,10 @@ fn imports<'a, E>(wasm: &[u8], names: &'a HashMap<String, E>) -> Result<Vec<Impo
     Ok(imports)
 }
 
-#[cfg(all(test, feature = "native"))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runtime::TrapKind;
-    use crate::runtime::native::{Options, Wasmtime};
     use std::thread::sleep;
-    use wasmtime_wasi::WasiCtxBuilder;
 
     /// A cell that does nothing.
     fn empty() -> Cell {
@@ -184,14 +181,17 @@ mod tests {
     }
 
     /// Stops the run after the first call, as a Ctrl-C between two cells does.
-    struct StopAfterFirst {
-        inner: Wasmtime,
+    #[cfg(any(feature = "native", feature = "wamr"))]
+    struct StopAfterFirst<R> {
+        inner: R,
+        stop: fn(&R),
         calls: usize,
     }
 
-    impl Runtime for StopAfterFirst {
-        type Instance = <Wasmtime as Runtime>::Instance;
-        type Export = <Wasmtime as Runtime>::Export;
+    #[cfg(any(feature = "native", feature = "wamr"))]
+    impl<R: Runtime> Runtime for StopAfterFirst<R> {
+        type Instance = R::Instance;
+        type Export = R::Export;
 
         fn start(&mut self) {
             self.inner.start();
@@ -213,17 +213,18 @@ mod tests {
             let result = self.inner.call(func);
             self.calls += 1;
             if self.calls == 1 {
-                self.inner.stop();
+                (self.stop)(&self.inner);
             }
             result
         }
     }
 
-    #[test]
-    fn a_stop_between_two_cells_stops_the_second() {
-        let wasi = WasiCtxBuilder::new().build_p1();
+    #[cfg(any(feature = "native", feature = "wamr"))]
+    fn a_stop_between_two_cells_stops_the_second<R: Runtime>(inner: R, stop: fn(&R)) {
+        use crate::runtime::TrapKind;
         let mut session = Session::new(StopAfterFirst {
-            inner: Wasmtime::new(wasi, Options::default()).unwrap(),
+            inner,
+            stop,
             calls: 0,
         });
         let cells = [empty(), empty()];
@@ -237,6 +238,24 @@ mod tests {
         // The next run is another.
         assert!(matches!(session.run(&cells), Ended::Returned(_)));
     }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn a_stop_between_two_cells_on_wasmtime() {
+        use crate::runtime::native::{Options, Wasmtime, wasmtime_wasi::WasiCtxBuilder};
+        let wasi = WasiCtxBuilder::new().build_p1();
+        let runtime = Wasmtime::new(wasi, Options::default()).unwrap();
+        a_stop_between_two_cells_stops_the_second(runtime, Wasmtime::stop);
+    }
+
+    #[cfg(feature = "wamr")]
+    #[test]
+    fn a_stop_between_two_cells_on_wamr() {
+        use crate::runtime::wamr::{Options, Wamr};
+        let runtime = Wamr::new(Options::inherit_stdio().unwrap()).unwrap();
+        a_stop_between_two_cells_stops_the_second(runtime, Wamr::stop);
+    }
+
     /// Takes long to instantiate a cell, and a little to call it.
     struct Slow;
 

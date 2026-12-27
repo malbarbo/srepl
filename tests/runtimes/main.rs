@@ -1,6 +1,6 @@
 //! What a runtime does for a session, on each runtime, with modules written by
 //! hand.
-#![cfg(feature = "native")]
+#![cfg(any(feature = "native", feature = "wamr"))]
 
 #[path = "../common/mod.rs"]
 mod common;
@@ -33,5 +33,20 @@ impl Tested for srepl::runtime::native::Wasmtime {
             ..Options::default()
         };
         Self::new(WasiCtxBuilder::new().build_p1(), options).unwrap()
+    }
+}
+
+#[cfg(feature = "wamr")]
+impl Tested for srepl::runtime::wamr::Wamr {
+    const IMPORT: fn(&str, &str) -> String = |module, name| format!("`{module}.{name}`");
+    const WRONG_RUN: &str = "0 parameters and 1 results";
+
+    fn small() -> Self {
+        use srepl::runtime::wamr::Options;
+        let options = Options {
+            max_wasm_stack: 64 << 10,
+            ..Options::inherit_stdio().unwrap()
+        };
+        Self::new(options).unwrap()
     }
 }

@@ -37,6 +37,47 @@ mod native {
     }
 }
 
+#[cfg(feature = "wamr")]
+mod wamr {
+    use super::{Engine, Output};
+    use srepl::runtime::wamr::{Options, Wamr};
+    use std::fs::{self, File};
+    use std::io::{Read, Seek};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    impl Engine for Wamr {
+        fn with_output() -> (Wamr, Output) {
+            let (stdout, output) = file();
+            let options = Options {
+                stdout,
+                ..Options::inherit_stdio().expect("the process has a stdio")
+            };
+            (Wamr::new(options).expect("WAMR starts"), output)
+        }
+    }
+
+    /// A file to write to, and what it has. A pipe would fill, as no one reads
+    /// it while a cell runs.
+    fn file() -> (File, Output) {
+        static FILES: AtomicUsize = AtomicUsize::new(0);
+        let number = FILES.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("srepl-{}-{number}", std::process::id()));
+        let file = File::create_new(&path).expect("the file is new");
+        let output = File::open(&path).expect("the file is there");
+        // It lives while it is open.
+        fs::remove_file(&path).expect("the file is there");
+        let contents = move || {
+            let mut contents = Vec::new();
+            (&output).rewind().expect("a file has a start");
+            (&output)
+                .read_to_end(&mut contents)
+                .expect("a file is read");
+            contents
+        };
+        (file, Output(Box::new(contents)))
+    }
+}
+
 /// Makes a test of each function, which takes the [`Engine`], for each runtime.
 #[macro_export]
 macro_rules! on_each_runtime {
@@ -46,6 +87,13 @@ macro_rules! on_each_runtime {
             $(#[test]
             fn $case() {
                 super::$case::<srepl::runtime::native::Wasmtime>();
+            })*
+        }
+        #[cfg(feature = "wamr")]
+        mod wamr {
+            $(#[test]
+            fn $case() {
+                super::$case::<srepl::runtime::wamr::Wamr>();
             })*
         }
     };

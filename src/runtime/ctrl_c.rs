@@ -4,33 +4,48 @@
     reason = "the handler of a signal is installed with a C call"
 )]
 
+#[cfg(feature = "wamr")]
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
-use wasmtime::Engine;
 
-/// The engine that a Ctrl-C interrupts.
-static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
+/// What a Ctrl-C stops.
+pub(super) enum Target {
+    /// The code of an engine of wasmtime, whose epoch moves.
+    #[cfg(feature = "native")]
+    Engine(wasmtime::Engine),
+    /// The code that looks at a flag, which becomes `true`.
+    #[cfg(feature = "wamr")]
+    Flag(Arc<AtomicBool>),
+}
+
+static TARGET: Mutex<Option<Target>> = Mutex::new(None);
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 
 /// What a Ctrl-C does: in a signal handler on Unix, on a thread of its own on
 /// Windows.
 fn ctrl_c() {
-    // The lock is held only while `interrupts` puts an engine there. A handler
+    // The lock is held only while `interrupts` puts a target there. A handler
     // that waited for the thread it interrupted would never return.
-    if let Ok(engine) = ENGINE.try_lock()
-        && let Some(engine) = engine.as_ref()
+    if let Ok(target) = TARGET.try_lock()
+        && let Some(target) = target.as_ref()
     {
-        engine.increment_epoch();
+        match target {
+            #[cfg(feature = "native")]
+            Target::Engine(engine) => engine.increment_epoch(),
+            #[cfg(feature = "wamr")]
+            Target::Flag(flag) => flag.store(true, Ordering::Relaxed),
+        }
     }
 }
 
-/// From now on a Ctrl-C moves the epoch of `engine`, and of no other. The
-/// first call installs the handler.
-pub(super) fn interrupts(engine: &Engine) {
-    let before = ENGINE
+/// From now on a Ctrl-C stops `target`, and nothing else. The first call
+/// installs the handler.
+pub(super) fn interrupts(target: Target) {
+    let before = TARGET
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .replace(engine.clone());
+        .replace(target);
     // Out of the lock, as it can free a whole engine.
     drop(before);
     if !INSTALLED.swap(true, Ordering::Relaxed) {
@@ -40,7 +55,7 @@ pub(super) fn interrupts(engine: &Engine) {
 
 #[cfg(unix)]
 fn install() {
-    // SAFETY: the handler only tries a lock and adds to an atomic, which are
+    // SAFETY: the handler only tries a lock and writes an atomic, which are
     // safe in a signal handler.
     unsafe {
         libc::signal(libc::SIGINT, on_sigint as *const () as libc::sighandler_t);

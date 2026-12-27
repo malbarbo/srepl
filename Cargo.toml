@@ -35,6 +35,9 @@ default = ["native"]
 # The runtime on wasmtime. An engine that is a wasm module turns it off, and
 # runs its cells with the wasm of its host.
 native = ["dep:libc", "dep:wasmtime", "dep:wasmtime-wasi", "dep:windows-sys"]
+# The runtime on the interpreter of WAMR, only for x86_64 Linux. It needs cmake
+# and the source of WAMR in WAMR_DIR.
+wamr = ["dep:libc"]
 
 [dependencies]
 # Lists the imports of a cell in their order.

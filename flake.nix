@@ -18,12 +18,20 @@
     flake = false;
   };
 
+  # The interpreter of the feature `wamr`: a fork of WAMR with the changes that
+  # srepl needs, in a private repository.
+  inputs.wamr = {
+    url = "git+ssh://git@github.com/malbarbo/wamr-work";
+    flake = false;
+  };
+
   outputs =
     {
       self,
       nixpkgs,
       rust-overlay,
       simplecode,
+      wamr,
     }:
     let
       system = "x86_64-linux";
@@ -49,6 +57,8 @@
           rust
         ]
         ++ (with pkgs; [
+          # build.rs builds WAMR with it.
+          cmake
           deno
           git
           nixfmt
@@ -56,6 +66,10 @@
           python3
         ]);
         SIMPLECODE = "${simplecode}";
+        # A value from outside names a local copy, to change both at once.
+        shellHook = ''
+          export WAMR_DIR="''${WAMR_DIR:-${wamr}}"
+        '';
       };
     };
 }

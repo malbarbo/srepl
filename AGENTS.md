@@ -259,12 +259,17 @@ it modules and names.
 
 - `src/runtime.rs`: the trait of the engine that runs the cells.
   `src/runtime/native.rs` is the one on wasmtime, behind the feature
-  `native`. `src/runtime/host.rs` is the one of an engine that is a wasm
-  module, on the host of simplecode, whose `ENGINE.md` describes it.
+  `native`. `src/runtime/wamr.rs` is the one on the interpreter of WAMR, behind
+  the feature `wamr`. `src/runtime/host.rs` is the one of an engine that is a
+  wasm module, on the host of simplecode, whose `ENGINE.md` describes it.
+- `wamr/` and `build.rs`: build WAMR, from the source in `WAMR_DIR`. The flake
+  gives it, from a fork in a private repository. To change both at once, set
+  `WAMR_DIR` to a local copy before `nix develop`.
 - `src/session.rs`: links and runs the cells. Its doc is the contract of a
   cell.
 - `src/shell.rs`: the `:` commands, over a trait that a language implements.
-
+- `tests/runtimes/`: what every runtime does, from one list that runs on each.
+  What is of one runtime is tested in its module.
 - `toy/`: a small sequential language that tests srepl, with its REPL. The main
   test, `toy/tests/sequential.rs`, compares an input with the same phrases cut
   into many, and with an evaluator that uses no wasm. `toy/src/syntax.rs` has
@@ -274,8 +279,8 @@ it modules and names.
 
 `nix develop` gives the tools. In it:
 
-- `make check` runs the formatters and the lints, also of the build for the
-  browser.
+- `make check` runs the formatters and the lints, also of the builds for WAMR
+  alone and for the browser.
 - `make test` runs the default tests.
 - `make test-web` runs the toy in Deno. It takes a few seconds after a build of
   its own. Run it after a change to the runtime, the session or the toy, and at
@@ -294,11 +299,12 @@ it modules and names.
 
 ### Exceptions
 
-`unsafe` is used in two places:
+`unsafe` is used in three places:
 
 - `src/runtime/ctrl_c.rs`, since the handler of a signal is installed with a C
   call;
-- `src/runtime/host.rs`, since the imports of the host take pointers.
+- `src/runtime/host.rs`, since the imports of the host take pointers;
+- `src/runtime/wamr.rs`, since the functions of WAMR are C functions.
 
 ### Commits
 

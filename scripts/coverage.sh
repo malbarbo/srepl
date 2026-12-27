@@ -5,6 +5,9 @@
 # cargo-llvm-cov finds only the binaries in `debug/` and `debug/deps/`, and
 # cargo 1.100 writes a test binary to `debug/build/<package>/<hash>/out/`, so
 # this script asks cargo for the test binaries and runs llvm-cov itself.
+#
+# `make coverage` runs it, and gives the packages and the features of `make test`
+# in CARGO_FLAGS.
 set -euo pipefail
 
 MINIMUM=80
@@ -20,7 +23,8 @@ rm -rf "$dir/profiles"
 
 cd "$root"
 make test
-binaries=$(cargo test --workspace --no-run --message-format=json | python3 -c '
+read -ra flags <<<"$CARGO_FLAGS"
+binaries=$(cargo test "${flags[@]}" --no-run --message-format=json | python3 -c '
 import json, sys
 for line in sys.stdin:
     message = json.loads(line)

@@ -20,7 +20,8 @@
       "inputs": {
         "nixpkgs": "nixpkgs",
         "rust-overlay": "rust-overlay",
-        "simplecode": "simplecode"
+        "simplecode": "simplecode",
+        "wamr": "wamr"
       }
     },
     "rust-overlay": {
@@ -57,6 +58,22 @@
       "original": {
         "type": "git",
         "url": "ssh://git@github.com/malbarbo/simplecode"
+      }
+    },
+    "wamr": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798350756,
+        "narHash": "sha256-6APrv0oDKhv/EMstitp52J9My6ses6ztvuVRK/aQOig=",
+        "ref": "refs/heads/main",
+        "rev": "78674ac13d87fb2b8a3b6a3827dd0dc86938b8e9",
+        "revCount": 3545,
+        "type": "git",
+        "url": "ssh://git@github.com/malbarbo/wamr-work"
+      },
+      "original": {
+        "type": "git",
+        "url": "ssh://git@github.com/malbarbo/wamr-work"
       }
     }
   },

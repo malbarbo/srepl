@@ -9,8 +9,11 @@ knows nothing of the language, so that
 
 A language implements the trait `Repl` of `src/shell.rs`, and runs its cells
 with the `Session` of `src/session.rs`, whose doc says what a cell is. The
-module runs on wasmtime, or on the wasm of a browser. `toy/` is a small language
-that does all of it: `cargo run -p toy` starts its REPL.
+module runs on wasmtime, on the interpreter of
+[WAMR](https://github.com/bytecodealliance/wasm-micro-runtime), or on the wasm of
+a browser. WAMR starts a cell sooner and runs its code slower. It is behind the
+feature `wamr`, for x86_64 Linux, and needs a fork that is not published. `toy/`
+is a small language that does all of it: `cargo run -p toy` starts its REPL.
 
 ## License
 

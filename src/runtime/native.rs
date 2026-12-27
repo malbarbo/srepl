@@ -75,7 +75,7 @@ impl Wasmtime {
     /// From now on a Ctrl-C stops the code of this runtime, and of no other,
     /// and does not end the process.
     pub fn stop_on_ctrl_c(&self) {
-        ctrl_c::interrupts(self.store.engine());
+        ctrl_c::interrupts(ctrl_c::Target::Engine(self.store.engine().clone()));
     }
 
     /// What a Ctrl-C does.

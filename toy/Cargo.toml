@@ -17,6 +17,8 @@ required-features = ["native"]
 default = ["native"]
 # The cells run on wasmtime, and not on the wasm of the host.
 native = ["srepl/native"]
+# The tests share those of srepl, which has a runtime behind it.
+wamr = ["srepl/wamr"]
 
 [dependencies]
 srepl = { path = "..", default-features = false }

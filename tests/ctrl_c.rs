@@ -1,5 +1,5 @@
 //! A Ctrl-C reaches the process, so this test has a binary of its own.
-#![cfg(all(unix, feature = "native"))]
+#![cfg(all(unix, any(feature = "native", feature = "wamr")))]
 
 mod common;
 
@@ -60,5 +60,7 @@ fn a_ctrl_c_stops_the_last_runtime_that_asked_for_it() {
     for _ in 0..2 {
         #[cfg(feature = "native")]
         stops_the_last(srepl::runtime::native::Wasmtime::stop_on_ctrl_c);
+        #[cfg(feature = "wamr")]
+        stops_the_last(srepl::runtime::wamr::Wamr::stop_on_ctrl_c);
     }
 }

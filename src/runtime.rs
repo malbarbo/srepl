@@ -1,14 +1,16 @@
 //! What a session asks of the engine that runs its cells.
 //!
-//! `native` is the one on wasmtime, and `host` the one of an engine that is a
-//! wasm module.
+//! `native` is the one on wasmtime, `wamr` the one on the interpreter of WAMR,
+//! and `host` the one of an engine that is a wasm module.
 
-#[cfg(feature = "native")]
+#[cfg(any(feature = "native", feature = "wamr"))]
 mod ctrl_c;
 #[cfg(target_family = "wasm")]
 pub mod host;
 #[cfg(feature = "native")]
 pub mod native;
+#[cfg(feature = "wamr")]
+pub mod wamr;
 
 use std::fmt;
 
@@ -24,7 +26,8 @@ pub trait Runtime {
 
     /// Begins a run of the user. A Stop that came before is forgotten, and one
     /// that comes from here on stops the code of any instantiation and call,
-    /// until the next `start`. Nothing runs before the first one.
+    /// until the next `start`. In a browser and on WAMR it stops only code that
+    /// asks `env.check_interrupt`. Nothing runs before the first one.
     fn start(&mut self);
 
     /// Compiles a module and instantiates it with `imports`, one for each
@@ -89,7 +92,8 @@ pub struct Trap {
     pub message: String,
     /// The calls that were running, innermost first. In a browser, the calls of
     /// the engine that ran the cell come after those of the cell, and the
-    /// browser can leave out the last ones.
+    /// browser can leave out the last ones. WAMR leaves out those after the
+    /// first 1,024, and has none for an exception that nothing caught.
     pub frames: Vec<Frame>,
 }
 
@@ -127,6 +131,6 @@ pub struct Frame {
     pub module: Option<String>,
     /// The name of the function, from the name section.
     pub func: Option<String>,
-    /// The offset of the code in the bytes of the module.
+    /// The offset of the code in the bytes of the module. WAMR does not say it.
     pub offset: Option<usize>,
 }
