@@ -221,6 +221,7 @@ impl Wamr {
     fn running<T>(&self, f: impl FnOnce() -> T) -> (T, State) {
         STATE.set(Some(State {
             stop: self.stop.clone(),
+            interrupted: false,
             exit: None,
             calls: Vec::new(),
             settled: false,
@@ -250,7 +251,7 @@ impl Wamr {
         let kind = match kind(&exception) {
             // A cell stops itself with `unreachable` when the user asks for a
             // Stop.
-            TrapKind::Unreachable if self.stop.load(Ordering::Relaxed) => TrapKind::Interrupt,
+            TrapKind::Unreachable if state.interrupted => TrapKind::Interrupt,
             kind => kind,
         };
         Why::Trap(Trap {
@@ -406,6 +407,8 @@ impl Runtime for Wamr {
 /// What the functions of the host know of the code that runs.
 struct State {
     stop: Arc<AtomicBool>,
+    /// A cell was told of a Stop.
+    interrupted: bool,
     /// The code that a cell gave to `proc_exit`.
     exit: Option<i32>,
     /// The calls that were running when one last failed, innermost first.
@@ -791,7 +794,10 @@ impl Names {
 
 /// `env.check_interrupt`: 1 if the user asked for a Stop.
 extern "C" fn check_interrupt(_: *mut ExecEnv) -> i32 {
-    with_state(|state| state.stop.load(Ordering::Relaxed)).into()
+    with_state(|state| {
+        state.interrupted |= state.stop.load(Ordering::Relaxed);
+        state.interrupted.into()
+    })
 }
 
 /// `proc_exit`: keeps the code, and ends the cell with an exception that no
@@ -1156,6 +1162,19 @@ mod tests {
         let trap = trap(run(&mut with(options()), 0, wat));
         assert_eq!(trap.kind, TrapKind::Unreachable);
         assert_eq!(Why::Trap(trap).to_string(), "unreachable");
+    }
+
+    #[test]
+    fn an_unreachable_of_a_cell_that_saw_no_stop_is_not_an_interrupt() {
+        let runtime = with(options());
+        runtime.stop();
+        let ((), state) = runtime.running(|| ());
+        let why = runtime.stopped("unreachable".to_string(), state);
+        assert_eq!(trap(Err(why)).kind, TrapKind::Unreachable);
+        let (answer, state) = runtime.running(|| check_interrupt(null_mut()));
+        assert_eq!(answer, 1);
+        let why = runtime.stopped("unreachable".to_string(), state);
+        assert_eq!(trap(Err(why)).kind, TrapKind::Interrupt);
     }
 
     #[test]
