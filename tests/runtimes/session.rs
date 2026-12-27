@@ -261,7 +261,7 @@ fn a_bug_of_the_compiler_is_named_before_the_cell_runs<E: Tested>() {
         (
             &[],
             r#"(import "repl" "x" (global i64)) (func (export "run") unreachable)"#,
-            &E::IMPORT("repl", "x"),
+            E::IMPORT,
         ),
         (
             &[],

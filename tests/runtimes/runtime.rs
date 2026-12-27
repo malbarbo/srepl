@@ -252,7 +252,7 @@ fn an_import_of_another_type_is_named<E: Tested>() {
             r#"(module (import "repl" "x" {ty}) (func $start unreachable) (start $start))"#
         );
         let message = broken(link(&mut runtime, &wat, &[value]));
-        assert!(message.contains(&E::IMPORT("repl", "x")), "{ty}: {message}");
+        assert!(message.contains(E::IMPORT), "{ty}: {message}");
     }
 }
 

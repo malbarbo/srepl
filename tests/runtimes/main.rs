@@ -11,8 +11,8 @@ use common::Engine;
 
 /// What differs from a runtime to another.
 trait Tested: Engine {
-    /// How the message of a wrong import names it.
-    const IMPORT: fn(&str, &str) -> String;
+    /// How the message of a wrong import names `x` of `repl`.
+    const IMPORT: &str;
     /// What the message says of a `run` that gives an `i32`.
     const WRONG_RUN: &str;
 
@@ -22,7 +22,7 @@ trait Tested: Engine {
 
 #[cfg(feature = "native")]
 impl Tested for srepl::runtime::native::Wasmtime {
-    const IMPORT: fn(&str, &str) -> String = |module, name| format!("`{module}::{name}`");
+    const IMPORT: &str = "`repl::x`";
     const WRONG_RUN: &str = "type mismatch";
 
     fn small() -> Self {
@@ -38,7 +38,7 @@ impl Tested for srepl::runtime::native::Wasmtime {
 
 #[cfg(feature = "wamr")]
 impl Tested for srepl::runtime::wamr::Wamr {
-    const IMPORT: fn(&str, &str) -> String = |module, name| format!("`{module}.{name}`");
+    const IMPORT: &str = "`repl.x`";
     const WRONG_RUN: &str = "0 parameters and 1 results";
 
     fn small() -> Self {

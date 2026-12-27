@@ -6,6 +6,7 @@
 //! import of an earlier cell gets the name that the runtime registered the cell
 //! with, and that of the export.
 
+use std::ffi::CString;
 use std::ops::Range;
 
 use wasmparser::{
@@ -13,22 +14,20 @@ use wasmparser::{
     ValType,
 };
 
-use crate::runtime::Import;
-
 /// What gives an import of an earlier cell.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Origin {
     /// The name that the runtime registered the cell with.
     pub module: String,
     /// The name of the export.
-    pub export: String,
+    pub export: CString,
 }
 
 /// A module that WAMR can link.
 #[derive(Debug)]
 pub(super) struct Relinked {
     pub wasm: Vec<u8>,
-    /// The contents of the name section, or nothing.
+    /// The contents of the name section, or nothing. `wasm` does not have it.
     pub names: Vec<u8>,
     /// In the order of the module.
     pub imports: Vec<Linked>,
@@ -62,90 +61,74 @@ const TYPE_SECTION: u8 = 1;
 const IMPORT_SECTION: u8 = 2;
 const CUSTOM_SECTION: u8 = 0;
 
-/// Gives each import of `wasm` its value in `imports`, which are in the same
-/// order. An `Err` says what is wrong with the module.
-pub(super) fn relink(wasm: &[u8], imports: &[Import<'_, Origin>]) -> Result<Relinked, String> {
+/// Gives each import of `wasm` what `origins` has for it, in the same order,
+/// where `None` is what the host gives. An `Err` says what is wrong with the
+/// module.
+pub(super) fn relink(wasm: &[u8], origins: Vec<Option<Origin>>) -> Result<Relinked, String> {
     let invalid = |error: BinaryReaderError| error.to_string();
     let mut reader = BinaryReader::new(wasm, 0);
     // The magic number and the version, which WAMR checks.
-    reader.read_bytes(8).map_err(invalid)?;
+    let mut relinked = reader.read_bytes(8).map_err(invalid)?.to_vec();
+    let given = origins.len();
+    let mut origins = origins.into_iter();
     let mut types = None;
     let mut names = Vec::new();
-    let mut section = None;
+    let mut imports = Vec::new();
     while !reader.eof() {
         let start = reader.original_position();
         let id = reader.read_u8().map_err(invalid)?;
         let mut contents = reader.read_reader().map_err(invalid)?;
         match id {
-            TYPE_SECTION => types = Some(contents),
+            TYPE_SECTION => types = Some(contents.clone()),
             IMPORT_SECTION => {
-                section = Some((
-                    start..reader.original_position(),
-                    declared(wasm, contents).map_err(invalid)?,
-                ));
+                let declared = declared(wasm, contents).map_err(invalid)?;
+                let mut section = Vec::new();
+                write_u32(&mut section, declared.len());
+                for import in declared {
+                    // One with no value is of a wrong count, which is said
+                    // below.
+                    let linked = Linked {
+                        module: import.module.to_string(),
+                        name: import.name.to_string(),
+                        kind: import.kind,
+                        origin: origins.next().flatten(),
+                    };
+                    match &linked.origin {
+                        None => {
+                            if (import.module, import.name) == WASM_TRY
+                                && !is_wasm_try(types.clone(), import.func).map_err(invalid)?
+                            {
+                                return Err(another_type(&linked));
+                            }
+                            write_name(&mut section, import.module.as_bytes());
+                            write_name(&mut section, import.name.as_bytes());
+                        }
+                        Some(origin) => {
+                            write_name(&mut section, origin.module.as_bytes());
+                            write_name(&mut section, origin.export.as_bytes());
+                        }
+                    }
+                    section.extend(&wasm[import.ty]);
+                    imports.push(linked);
+                }
+                write_section(&mut relinked, IMPORT_SECTION, &section);
+                continue;
             }
             CUSTOM_SECTION if contents.read_string().map_err(invalid)? == "name" => {
                 names = wasm[contents.original_position()..contents.range().end].to_vec();
+                continue;
             }
             _ => {}
         }
+        relinked.extend(&wasm[start..reader.original_position()]);
     }
-    let (range, declared) = section.unwrap_or((8..8, Vec::new()));
-    if declared.len() != imports.len() {
-        return Err(format!(
-            "{} values for {} imports",
-            imports.len(),
-            declared.len()
-        ));
+    if imports.len() != given {
+        return Err(format!("{given} values for {} imports", imports.len()));
     }
-    let linked: Vec<Linked> = declared
-        .iter()
-        .zip(imports)
-        .map(|(import, value)| Linked {
-            module: import.module.to_string(),
-            name: import.name.to_string(),
-            kind: import.kind,
-            origin: match value {
-                Import::Host => None,
-                Import::Export(origin) => Some((*origin).clone()),
-            },
-        })
-        .collect();
-    for (import, linked) in declared.iter().zip(&linked) {
-        if (import.module, import.name) == WASM_TRY
-            && linked.origin.is_none()
-            && !is_wasm_try(types.clone(), import.func).map_err(invalid)?
-        {
-            return Err(another_type(linked));
-        }
-    }
-    let relinked = if linked.is_empty() {
-        wasm.to_vec()
-    } else {
-        let mut relinked = wasm[..range.start].to_vec();
-        let mut contents = Vec::new();
-        write_u32(&mut contents, linked.len());
-        for (import, linked) in declared.iter().zip(&linked) {
-            let (module, name) = match &linked.origin {
-                None => (import.module, import.name),
-                Some(origin) => (origin.module.as_str(), origin.export.as_str()),
-            };
-            for text in [module, name] {
-                write_u32(&mut contents, text.len());
-                contents.extend(text.as_bytes());
-            }
-            contents.extend(&wasm[import.ty.clone()]);
-        }
-        relinked.push(IMPORT_SECTION);
-        write_u32(&mut relinked, contents.len());
-        relinked.extend(contents);
-        relinked.extend(&wasm[range.end..]);
-        relinked
-    };
     Ok(Relinked {
         wasm: relinked,
         names,
-        imports: linked,
+        imports,
     })
 }
 
@@ -243,6 +226,17 @@ fn is_wasm_try(
     }))
 }
 
+fn write_section(out: &mut Vec<u8>, id: u8, contents: &[u8]) {
+    out.push(id);
+    write_name(out, contents);
+}
+
+/// Writes a list of bytes, such as a name, after its length.
+fn write_name(out: &mut Vec<u8>, bytes: &[u8]) {
+    write_u32(out, bytes.len());
+    out.extend(bytes);
+}
+
 /// Writes a length in LEB128. One that does not fit in 32 bits is of a module
 /// that WAMR refuses.
 fn write_u32(out: &mut Vec<u8>, mut value: usize) {
@@ -262,7 +256,7 @@ mod tests {
     fn origin(module: &str, export: &str) -> Origin {
         Origin {
             module: module.to_string(),
-            export: export.to_string(),
+            export: CString::new(export).unwrap(),
         }
     }
 
@@ -300,29 +294,18 @@ mod tests {
             .iter()
             .map(|name| origin("cell", name))
             .collect();
-        let export = Import::Export;
-        let relinked = relink(
-            &wasm,
-            &[
-                export(&origins[0]),
-                Import::Host,
-                export(&origins[1]),
-                export(&origins[2]),
-                export(&origins[3]),
-                export(&origins[4]),
-            ],
-        )
-        .unwrap();
+        let mut values: Vec<Option<Origin>> = origins.iter().cloned().map(Some).collect();
+        values.insert(1, None);
+        let relinked = relink(&wasm, values).unwrap();
         let mut expected = imports(&wasm);
         assert_eq!(expected.len(), 6);
         for (i, origin) in [0, 2, 3, 4, 5].into_iter().zip(&origins) {
             expected[i].0.clone_from(&origin.module);
-            expected[i].1.clone_from(&origin.export);
+            expected[i].1 = origin.export.to_str().unwrap().to_string();
         }
         assert_eq!(imports(&relinked.wasm), expected);
-        // What comes after the imports is the same.
-        let tail = wasm.len() - 40;
-        assert!(relinked.wasm.ends_with(&wasm[tail..]));
+        // The code comes last, and the name section is not there.
+        assert!(relinked.wasm.ends_with(b"\x0a\x04\x01\x02\0\x0b"));
         let kinds: Vec<Kind> = relinked.imports.iter().map(|i| i.kind).collect();
         use Kind::{Func, Global, Memory, Table, Tag};
         assert_eq!(kinds, [Func, Func, Table, Memory, Global, Tag]);
@@ -335,7 +318,7 @@ mod tests {
     #[test]
     fn a_module_with_no_import_is_the_same() {
         let wasm = wat::parse_str("(module (func))").unwrap();
-        let relinked = relink(&wasm, &[]).unwrap();
+        let relinked = relink(&wasm, Vec::new()).unwrap();
         assert_eq!(relinked.wasm, wasm);
         assert_eq!(relinked.names, []);
     }
@@ -355,13 +338,8 @@ mod tests {
         let before = imports(&wasm);
         assert_eq!(before.len(), 4);
         let one = origin("one", "e");
-        let values = [
-            Import::Host,
-            Import::Export(&one),
-            Import::Host,
-            Import::Export(&one),
-        ];
-        let after = imports(&relink(&wasm, &values).unwrap().wasm);
+        let values = [None, Some(one.clone()), None, Some(one)];
+        let after = imports(&relink(&wasm, values.to_vec()).unwrap().wasm);
         let names: Vec<_> = after
             .iter()
             .map(|(m, n, _)| (m.as_str(), n.as_str()))
@@ -378,7 +356,7 @@ mod tests {
             let wat = format!(
                 r#"(module (import "env" "wasm_try" (func (param {params}) (result i32))))"#
             );
-            relink(&wat::parse_str(wat).unwrap(), &[Import::Host]).map(drop)
+            relink(&wat::parse_str(wat).unwrap(), vec![None]).map(drop)
         };
         assert_eq!(relinked("funcref anyref"), Ok(()));
         assert_eq!(

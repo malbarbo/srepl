@@ -18,7 +18,7 @@ use std::fs::File;
 use std::io;
 use std::os::fd::{AsFd, AsRawFd};
 use std::path::PathBuf;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
@@ -90,11 +90,9 @@ impl std::error::Error for StartError {}
 /// The modules of a session, in instances of WAMR that share one heap and one
 /// state of WASI, and that go together.
 pub struct Wamr {
-    /// The instance of an empty module, which owns what the others share.
-    first: *mut Instance,
-    cells: Vec<Cell>,
     /// Every module that WAMR has, also of a cell that failed after it could
-    /// leave a function in an earlier one.
+    /// leave a function in an earlier one. The first is empty, and its instance
+    /// owns what the others share.
     modules: Vec<LoadedModule>,
     session: u64,
     max_wasm_stack: u32,
@@ -104,18 +102,11 @@ pub struct Wamr {
     _stdio: [File; 3],
 }
 
-/// A cell that was instantiated.
-struct Cell {
-    instance: *mut Instance,
-    module: *mut Module,
-    /// The name that its module was registered with.
-    name: String,
-}
-
 /// An instance of a [`Wamr`], good for no other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CellId {
     session: u64,
+    /// The index of its module.
     index: usize,
 }
 
@@ -132,8 +123,6 @@ impl Wamr {
         static SESSIONS: AtomicU64 = AtomicU64::new(0);
         init()?;
         let mut wamr = Wamr {
-            first: null_mut(),
-            cells: Vec::new(),
             modules: Vec::new(),
             session: SESSIONS.fetch_add(1, Ordering::Relaxed),
             max_wasm_stack: options.max_wasm_stack,
@@ -172,10 +161,9 @@ impl Wamr {
             names: Vec::new(),
             imports: Vec::new(),
         };
-        let name = wamr.name(0);
-        let module = LoadedModule::load(empty, &name).map_err(failed)?;
-        let handles = module.module;
-        wamr.modules.push(module);
+        let (first, _) = LoadedModule::load(empty, &wamr.name(0)).map_err(failed)?;
+        let module = first.module;
+        wamr.modules.push(first);
         let instance_args = InstanceArgs::new().map_err(failed)?;
         let [stdin, stdout, stderr] = [0, 1, 2].map(|i: usize| wamr._stdio[i].as_raw_fd().into());
         // SAFETY: the arguments are alive, and each list has the length given.
@@ -197,7 +185,7 @@ impl Wamr {
             );
             wasm_runtime_instantiation_args_set_wasi_stdio(p, stdin, stdout, stderr);
         }
-        wamr.first = instance_args.instantiate(handles).map_err(StartError)?;
+        wamr.modules[0].instance = Some(instance_args.instantiate(module).map_err(StartError)?);
         Ok(wamr)
     }
 
@@ -220,10 +208,10 @@ impl Wamr {
         format!("srepl-{}-{number}", self.session)
     }
 
-    /// The cell of an instance of this runtime.
-    fn cell(&self, id: CellId) -> &Cell {
+    /// The module of a cell of this runtime.
+    fn cell(&self, id: CellId) -> &LoadedModule {
         assert_eq!(id.session, self.session, "an instance of another runtime");
-        &self.cells[id.index]
+        &self.modules[id.index]
     }
 
     /// Runs `f`, which runs code of the cells: what it returns, and what the
@@ -298,11 +286,13 @@ impl Wamr {
 
 impl Drop for Wamr {
     fn drop(&mut self) {
-        if !self.first.is_null() {
+        if let Some(first) = self.modules.first().and_then(|module| module.instance) {
             // SAFETY: the instance is alive, and no code of it runs. The others
             // go with it, and no one uses them after. The modules go later.
-            unsafe { wasm_runtime_deinstantiate(self.first) };
+            unsafe { wasm_runtime_deinstantiate(first) };
         }
+        // WAMR looks for a module from the last one that it registered.
+        while self.modules.pop().is_some() {}
     }
 }
 
@@ -315,31 +305,29 @@ impl Runtime for Wamr {
     }
 
     fn instantiate(&mut self, wasm: &[u8], imports: &[Import<'_, Export>]) -> Result<CellId, Why> {
-        let origins: Vec<Option<Origin>> = imports
+        let origins = imports
             .iter()
             .map(|import| match import {
-                Import::Host => Ok(None),
-                Import::Export(export) => Ok(Some(Origin {
-                    module: self.cell(export.cell).name.clone(),
-                    export: export.name.to_str()?.to_string(),
-                })),
+                Import::Host => None,
+                Import::Export(export) => {
+                    self.cell(export.cell);
+                    Some(Origin {
+                        module: self.name(export.cell.index),
+                        export: export.name.clone(),
+                    })
+                }
             })
-            .collect::<Result<_, std::str::Utf8Error>>()
-            .map_err(|e| Why::Broken(e.to_string()))?;
-        let values: Vec<Import<'_, Origin>> = origins
-            .iter()
-            .map(|origin| origin.as_ref().map_or(Import::Host, Import::Export))
             .collect();
-        let relinked = relink(wasm, &values).map_err(Why::Broken)?;
+        let relinked = relink(wasm, origins).map_err(Why::Broken)?;
         host_has(&relinked.imports)?;
-        let links = relinked.imports.clone();
-        let name = self.name(self.modules.len());
-        let loaded = LoadedModule::load(relinked, &name)?;
+        let index = self.modules.len();
+        let (loaded, links) = LoadedModule::load(relinked, &self.name(index))?;
         let module = loaded.module;
         check_funcs(module, &links)?;
         let args = InstanceArgs::new()?;
+        let first = self.modules[0].instance.expect("the runtime started");
         // SAFETY: the arguments and the instance are alive.
-        if !unsafe { wasm_runtime_instantiation_args_set_linked_inst(args.0, self.first) } {
+        if !unsafe { wasm_runtime_instantiation_args_set_linked_inst(args.0, first) } {
             return Err(Why::Broken("WAMR does not link to this session".into()));
         }
         self.stopped_before()?;
@@ -351,14 +339,10 @@ impl Runtime for Wamr {
             Failure::NoMemory(message) => Why::Full(message),
             Failure::NotLinked(message) => Why::Broken(message),
         })?;
-        self.cells.push(Cell {
-            instance,
-            module,
-            name,
-        });
+        self.modules[index].instance = Some(instance);
         Ok(CellId {
             session: self.session,
-            index: self.cells.len() - 1,
+            index,
         })
     }
 
@@ -382,7 +366,7 @@ impl Runtime for Wamr {
     }
 
     fn call(&mut self, func: &Export) -> Result<(), Why> {
-        let instance = self.cell(func.cell).instance;
+        let instance = self.cell(func.cell).instance.expect("a cell that started");
         // SAFETY: the instance is alive, and the name ends in a 0.
         let function = unsafe { wasm_runtime_lookup_function(instance, func.name.as_ptr()) };
         if function.is_null() {
@@ -553,6 +537,8 @@ fn check_funcs(module: *mut Module, imports: &[Linked]) -> Result<(), Why> {
 /// for as long as it has the module.
 struct LoadedModule {
     module: *mut Module,
+    /// `None` if it failed, or did not start yet.
+    instance: Option<*mut Instance>,
     _bytes: Vec<u8>,
     /// The contents of the name section, or nothing.
     names: Vec<u8>,
@@ -561,8 +547,8 @@ struct LoadedModule {
 }
 
 impl LoadedModule {
-    /// Loads a module and registers it as `name`.
-    fn load(relinked: Relinked, name: &str) -> Result<LoadedModule, Why> {
+    /// Loads a module and registers it as `name`. Gives back its imports.
+    fn load(relinked: Relinked, name: &str) -> Result<(LoadedModule, Vec<Linked>), Why> {
         let mut bytes = relinked.wasm;
         let mut error = ErrorText::new();
         let size =
@@ -594,12 +580,14 @@ impl LoadedModule {
             // for that.
             return Err(failed(&error));
         }
-        Ok(LoadedModule {
+        let loaded = LoadedModule {
             module,
+            instance: None,
             _bytes: bytes,
             names: relinked.names,
             imported_funcs: funcs.count() as u32,
-        })
+        };
+        Ok((loaded, relinked.imports))
     }
 }
 
@@ -671,7 +659,7 @@ impl Drop for Env {
 }
 
 /// The text of an error of WAMR.
-struct ErrorText([c_char; ErrorText::SIZE as usize]);
+struct ErrorText([u8; ErrorText::SIZE as usize]);
 
 impl ErrorText {
     /// The one of an exception is half as long, and WAMR writes it whole.
@@ -682,18 +670,12 @@ impl ErrorText {
     }
 
     fn as_mut_ptr(&mut self) -> *mut c_char {
-        self.0.as_mut_ptr()
+        self.0.as_mut_ptr().cast()
     }
 
-    /// The text before the first 0.
     fn text(&self) -> String {
-        let bytes: Vec<u8> = self
-            .0
-            .iter()
-            .take_while(|&&byte| byte != 0)
-            .map(|&byte| byte as u8)
-            .collect();
-        String::from_utf8_lossy(&bytes).into_owned()
+        let text = CStr::from_bytes_until_nul(&self.0).expect("WAMR ends a text with a 0");
+        text.to_string_lossy().into_owned()
     }
 }
 
@@ -739,7 +721,8 @@ impl Failure {
                         Kind::Global => "global",
                         Kind::Tag => "tag",
                     };
-                    format!("{kind} ({}, {})", origin.module, origin.export).starts_with(what)
+                    let export = origin.export.to_string_lossy();
+                    format!("{kind} ({}, {export})", origin.module).starts_with(what)
                 })
             });
             return Failure::NotLinked(import.map_or_else(|| error.to_string(), another_type));
@@ -928,7 +911,7 @@ struct NativeSymbol {
 
 /// `wasm_frame_t`.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct CallFrame {
     instance: *mut Instance,
     module_offset: u32,
@@ -940,23 +923,9 @@ struct CallFrame {
     lp: *mut u32,
 }
 
-impl Default for CallFrame {
-    fn default() -> CallFrame {
-        CallFrame {
-            instance: null_mut(),
-            module_offset: 0,
-            func_index: 0,
-            func_offset: 0,
-            func_name: null(),
-            sp: null_mut(),
-            frame_ref: null_mut(),
-            lp: null_mut(),
-        }
-    }
-}
-
 /// `wasm_import_t`.
 #[repr(C)]
+#[derive(Default)]
 struct ImportType {
     module_name: *const c_char,
     name: *const c_char,
@@ -965,34 +934,13 @@ struct ImportType {
     ty: *mut c_void,
 }
 
-impl Default for ImportType {
-    fn default() -> ImportType {
-        ImportType {
-            module_name: null(),
-            name: null(),
-            kind: 0,
-            linked: false,
-            ty: null_mut(),
-        }
-    }
-}
-
 /// `wasm_export_t`.
 #[repr(C)]
+#[derive(Default)]
 struct ExportType {
     name: *const c_char,
     kind: u32,
     ty: *mut c_void,
-}
-
-impl Default for ExportType {
-    fn default() -> ExportType {
-        ExportType {
-            name: null(),
-            kind: 0,
-            ty: null_mut(),
-        }
-    }
 }
 
 /// `wasm_ref_type_t`.
@@ -1151,16 +1099,22 @@ mod tests {
         (func $spin (export "run")
             (loop $l (if (call $check) (then unreachable)) (br $l))))"#;
 
-    #[test]
-    fn a_stop_ends_a_loop_and_not_the_run_after_it() {
-        let mut runtime = with(options());
+    /// Runs `wat`, which has one import, with a Stop that comes after it starts.
+    fn stopped(runtime: &mut Wamr, wat: &str) -> Trap {
         let flag = runtime.stop.clone();
         let stop = thread::spawn(move || {
             thread::sleep(Duration::from_millis(50));
             flag.store(true, Ordering::Relaxed);
         });
-        let trap = trap(run(&mut runtime, 1, LOOP));
+        let trap = trap(run(runtime, 1, wat));
         stop.join().unwrap();
+        trap
+    }
+
+    #[test]
+    fn a_stop_ends_a_loop_and_not_the_run_after_it() {
+        let mut runtime = with(options());
+        let trap = stopped(&mut runtime, LOOP);
         assert_eq!(trap.kind, TrapKind::Interrupt);
         assert_eq!(trap.frames.len(), 1);
         assert_eq!(trap.frames[0].module.as_deref(), Some("forever"));
@@ -1172,15 +1126,9 @@ mod tests {
     #[test]
     fn a_stop_ends_a_start_function() {
         let mut runtime = with(options());
-        let flag = runtime.stop.clone();
-        let stop = thread::spawn(move || {
-            thread::sleep(Duration::from_millis(50));
-            flag.store(true, Ordering::Relaxed);
-        });
         let wat = LOOP.replace("(export \"run\")", "");
         let wat = wat.replace("(func $spin", "(start $spin) (func $spin");
-        let trap = trap(run(&mut runtime, 1, &wat));
-        stop.join().unwrap();
+        let trap = stopped(&mut runtime, &wat);
         assert_eq!(trap.kind, TrapKind::Interrupt);
         assert_eq!(trap.frames[0].func.as_deref(), Some("spin"));
     }
@@ -1374,7 +1322,7 @@ mod tests {
             kind: Kind::Global,
             origin: Some(Origin {
                 module: "srepl-0-1".to_string(),
-                export: export.to_string(),
+                export: CString::new(export).unwrap(),
             }),
         };
         let imports = [import("a", "b"), import("c", &long)];
