@@ -31,7 +31,7 @@ On 2026-12-27, in a copy of `cb99b87` with the source of WAMR of `flake.lock`
   first the trap has no frames, and both tests fail the same way on x86_64 when
   the order is forced.
 - **Windows**, as `x86_64-pc-windows-gnu` in Wine, with WAMR built by `zig cc`:
-  93 of 95 pass. What it took is in "Windows". The two that fail are
+  92 of 94 pass. What it took is in "Windows". The two that fail are
   `a_file_that_a_cell_opens_is_open_in_the_next`, whose cell ends in its
   `unreachable`, so a call of WASI answered other than on Linux, and
   `the_prompt_reads_inputs_and_commands` of the toy, where the output `3` of the
