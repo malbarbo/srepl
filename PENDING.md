@@ -11,3 +11,4 @@ What is open, one line each, with where its detail lives.
 - runtime: on WAMR the time to instantiate a cell grows with the cells before it, from 12 us at 1,000 to 350 us at 16,000. The fix is in the fork, whose `PENDING.md` has it.
 - runtime: `Wamr::export` looks at each export for each name, so a cell that publishes 2,000 names takes 5 ms to publish them.
 - runtime: each `Wamr::call` maps a stack of 64 MiB and frees it, about 3 us. One stack for the session would do, if its limits of the auxiliary stack follow the module.
+- session: the test `the_time_is_that_of_the_calls` fails if two calls of 5 ms take more than 200 ms, which a loaded machine may do. It was never seen failing.

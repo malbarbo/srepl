@@ -1,6 +1,17 @@
 # WAMR on the targets that sgleam and spython release
 
-Status: draft
+Status: reviewed, by two subagents on 2026-12-27.
+
+- One checked the build, the tests and the CI against `build.rs`, the flake, the
+  crate `cc` and the workflows of sgleam and spython. Because of it the flake
+  names each compiler, the workflow does not use the flake, the tests that only
+  run on Linux say so, and there is a section on the programs that use srepl.
+- One checked WAMR on musl, Windows and macOS against its source, with programs
+  of its own. Because of it there is a section on what the fork gives, first of
+  all the stack of the main thread on musl, and one on the depth of the calls.
+
+The author ran again the overflow on musl, and read the code of the other
+findings. What was not run on a real Windows or macOS is said where it matters.
 
 The feature `wamr` builds only for x86_64 Linux with glibc. sgleam and spython
 release five targets, the same in the `release.yaml` of both:
@@ -24,7 +35,9 @@ On 2026-12-27, in a copy of `cb99b87` with the source of WAMR of `flake.lock`
 `--no-default-features --features toy/wamr`:
 
 - **x86_64 musl**: all the tests pass, in a static binary. Only `build.rs`
-  changed.
+  changed. But they run on threads that are not the main one. On the main thread
+  a chain of calls between cells ends in `stack overflow` between 70 and 80
+  cells. With glibc 400 pass, the most that was tried.
 - **aarch64 musl**, under `qemu-aarch64`: all pass, but in one run two tests of a
   Stop failed. They are wrong, and not the port: they set the flag 50 ms after
   they start a thread, and expect the cell to run by then. If the Stop comes
@@ -32,12 +45,14 @@ On 2026-12-27, in a copy of `cb99b87` with the source of WAMR of `flake.lock`
   the order is forced.
 - **Windows**, as `x86_64-pc-windows-gnu` in Wine, with WAMR built by `zig cc`:
   92 of 94 pass. What it took is in "Windows". The two that fail are
-  `a_file_that_a_cell_opens_is_open_in_the_next`, whose cell ends in its
-  `unreachable`, so a call of WASI answered other than on Linux, and
+  `a_file_that_a_cell_opens_is_open_in_the_next` and
   `the_prompt_reads_inputs_and_commands` of the toy, where the output `3` of the
-  first cell is missing.
+  first cell is missing. Both are in the WASI of WAMR for Windows, and not in
+  srepl. The count flatters: `tests/ctrl_c.rs` is empty on Windows, and Wine has
+  the `/proc` that the test of the memory reads.
 - **macOS**: nothing ran. The headers of zig do not have `sys/timeb.h`, which
-  `platform_internal.h` of WAMR includes. The SDK of Apple may.
+  `platform_internal.h` of WAMR includes. With an empty one, the C files that
+  srepl builds pass the front end of clang for both architectures.
 
 MinGW ignores the `__declspec(thread)` of WAMR, so all the threads shared one
 limit of the native stack and most tests ended in `native stack overflow`. The
@@ -51,14 +66,28 @@ does not need the change, and it is for the fork.
 `darwin`, `windows`) and gives both to cmake. The names in
 `wamr/CMakeLists.txt` go away.
 
-The C compiler is the one that the crate `cc` finds for the target. It follows
-`CC_<target>` and `TARGET_CC`, and finds `musl-gcc` and
-`aarch64-linux-musl-gcc` by itself, as for the C of wasmtime. For Windows cmake
-finds MSVC by itself. When the target is not the host, cmake also gets
-`CMAKE_SYSTEM_NAME` and `CMAKE_SYSTEM_PROCESSOR`.
+The C compiler is the one that the crate `cc` finds for the target. Only its path
+goes to cmake, in `CMAKE_C_COMPILER`, since its arguments have flags of a debug
+build. A `CC` with arguments is refused with a message. For MSVC cmake finds the
+compiler by itself. When the target is not the host, cmake also gets
+`CMAKE_SYSTEM_NAME` and `CMAKE_SYSTEM_PROCESSOR`. The script runs again when a
+variable that it or cmake reads changes: `CC*`, `CFLAGS*`, `CMAKE_GENERATOR` and
+`MACOSX_DEPLOYMENT_TARGET`.
 
-With MSVC, cmake writes the library in a directory of the configuration, so the
-build passes `--config Release` and `build.rs` sets the directory of the output.
+The shell of the flake exports `CC=gcc`, which `cc` takes for any target that has
+no variable of its own, so a build for musl would use the compiler for glibc and
+say nothing. So the flake sets, with full paths, `CC_<target>` and
+`CARGO_TARGET_<TARGET>_LINKER` for the two musl targets, and qemu as
+`CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUNNER`.
+
+With MSVC, cmake writes the library in a directory of the configuration. The
+build passes `--config Release`, and `CMAKE_ARCHIVE_OUTPUT_DIRECTORY_RELEASE`
+names the directory.
+
+For macOS the build passes `CMAKE_OSX_ARCHITECTURES`, and
+`CMAKE_OSX_DEPLOYMENT_TARGET` with the version that
+`rustc --print deployment-target` gives. Without it the C is built for the version
+of the SDK, newer than that of the Rust code.
 
 ## Windows
 
@@ -67,35 +96,86 @@ build passes `--config Release` and `build.rs` sets the directory of the output.
   `HANDLE` in the same `i64`. The two forms go in a small module, so that the
   rest of `wamr.rs` has no `cfg`.
 - The feature `wamr` also turns on `windows-sys`, for `ctrl_c.rs`.
-- The C is C11, with `/experimental:c11atomics`, as in the build of WAMR for
-  Windows.
+- The C is C11, with `/experimental:c11atomics` only for MSVC, as in the build of
+  WAMR for Windows.
 - The program links `ws2_32`, `ntdll`, `bcrypt` and `pathcch`.
+- The C uses the dynamic runtime of C, as Rust does by default. `build.rs`
+  refuses `crt-static` on Windows with a message. sgleam and spython do not use
+  it.
 - MSVC has no labels as values, so the interpreter uses a `switch`, and is
-  slower. `make measure` says by how much.
-- The two tests that failed in Wine are looked at on a real Windows. A defect of
-  WAMR goes to the fork.
+  slower. The workflow runs the example `measure` in release to say by how much.
+
+## What the fork gives
+
+This plan does not change the fork. These are for the work there, and each step
+below that needs one waits for it, and then updates `flake.lock`:
+
+- **Musl, before a release**: the real size of the stack of the main thread. The
+  musl of a static program answers 128 KiB, the part in use, where the limit is
+  of many MiB. WAMR takes that as the whole stack, and srepl keeps 64 KiB of it.
+- **Windows**: files that a cell opens, and stdin, stdout and stderr that are
+  pipes, the causes of the two failures in Wine.
+- **macOS**: `platform_internal.h` without `sys/timeb.h`, which nothing uses.
+
+The limit of the stack could instead come from srepl, with
+`wasm_runtime_set_native_stack_boundary`. It would be more `unsafe` code to
+correct a wrong answer of WAMR, so it is not the choice.
+
+## The depth of the calls between cells
+
+A call from a cell to another takes about 760 bytes of the native stack with
+glibc: `plans/done/002-wamr-runtime.md` has 11,000 in 8 MiB. WAMR uses at most
+8 MiB of a stack. By this, and not by a run, a thread of 2 MiB has about 2,600
+calls, and the 1 MiB that Windows gives to the main thread about 1,200. A program
+for Windows asks for more with `/STACK:8388608`, as spython does. The doc of
+`Options` says so.
 
 ## Tests
 
-- The two tests of a Stop wait until the cell runs: it writes a byte, and the
-  thread that stops it waits for that byte. This is a commit of its own, and
-  comes first.
+- The two tests of a Stop wait until the cell runs: it writes a byte to a pipe,
+  and the thread that stops it waits for that byte. The test of `native.rs` with
+  the same sleep of 50 ms changes too. This is a commit of its own, and comes
+  first.
+- A test runs the binary of the toy with 400 cells, each calling the one before
+  it, so that the calls are on the main thread.
 - `make test-musl` runs the tests with `wamr` and without `native` for the two
   musl targets, the one of aarch64 under qemu. The flake gets the two C
   compilers, the two Rust targets and qemu. It is apart from `make test`, and
   runs at the end of a plan and after a change to the build or to `wamr.rs`.
+  "Project" says how long it takes.
+- What only runs on Linux is ignored elsewhere with the reason, which cargo
+  prints: the test of the memory, which reads `/proc`. On Windows the test of
+  Ctrl-C is ignored the same way, and its item stays in `PENDING.md`. `measure`
+  leaves the memory out where it can not read it.
 - The other three targets need a CI, which srepl does not have.
+- A test of `session.rs` fails if a cell takes more than 200 ms, which a loaded
+  runner may do. `PENDING.md` has it.
+
+## The programs that use srepl
+
+sgleam and spython do not depend on srepl yet. When they do, their workflows need
+the source of WAMR: a deploy key of `wamr-work`, a checkout at the commit of the
+`flake.lock` of srepl, `WAMR_DIR` and cmake. The README says this. Their
+repositories do not change in this plan.
 
 ## Decisions of the user
 
-1. **The crate `cc`**, as a build dependency of the feature `wamr`. It is in
-   `Cargo.lock` already, through wasmtime. Without it `build.rs` would look for
-   the compiler by hand.
+1. **The crate `cc`**, as an optional build dependency of the feature `wamr`. It
+   is in `Cargo.lock` already, through wasmtime. Without it `build.rs` would look
+   for the compiler by hand.
 2. **How to test Windows and macOS.** A workflow of GitHub in srepl, with the
-   five targets on the runners above. The fork is private, so the workflow needs
-   a read-only deploy key of `wamr-work` as a secret of srepl, which is public.
-   The secret is not given to a pull request from a fork. The log of the build is
-   public, and a warning of the compiler quotes lines of the source.
+   five targets on the runners above. It has two costs:
+   - The flake is only for x86_64 Linux, and also needs the private simplecode.
+     So the workflow takes Rust from rustup, at the version of the flake, and
+     cmake and musl from the runner. This is an exception to "The build and the
+     checks do not depend on anything installed on the machine outside the flake"
+     of `AGENTS.md`. `make check` and `make test-web` stay local.
+   - The fork is private and srepl is public, so the workflow needs a read-only
+     deploy key of `wamr-work` as a secret. A run without the secret, as that of a
+     pull request from a fork, skips the job and says so. There is no
+     `pull_request_target`, no `-vv`, and no cache of `target/` or of the source.
+     The log is public, and a warning of the compiler quotes lines of the source.
+
    The other way is to test on machines of the user.
 
 ## Options weighed
@@ -110,11 +190,14 @@ build passes `--config Release` and `build.rs` sets the directory of the output.
 
 ## Steps
 
-1. The two tests of a Stop.
-2. `build.rs` and `CMakeLists.txt` for musl and aarch64, the flake, and
-   `make test-musl`.
-3. The workflow, with the two Linux targets.
+Each step updates `AGENTS.md`, the README, `Cargo.toml` and the messages that it
+makes untrue.
+
+1. The tests of a Stop.
+2. `build.rs` and `CMakeLists.txt` for musl and aarch64, the flake, the test of
+   the 400 cells and `make test-musl`. It ends when the fork gives the stack of
+   the main thread.
+3. The workflow, with the two musl targets.
 4. macOS.
-5. Windows.
-6. `AGENTS.md`, the README, `Cargo.toml` and the messages, each in the commit
-   that makes them untrue. Then `/code-review medium` and `/simplify`.
+5. Windows. It ends when the fork gives its part.
+6. `/code-review medium` and `/simplify`.
