@@ -1,7 +1,7 @@
+use srepl::runtime::native::wasmtime_wasi::WasiCtxBuilder;
+use srepl::runtime::native::wasmtime_wasi::p2::pipe::MemoryOutputPipe;
 use srepl::runtime::native::{Options, Wasmtime};
 use toy::repl::Toy;
-use wasmtime_wasi::WasiCtxBuilder;
-use wasmtime_wasi::p2::pipe::MemoryOutputPipe;
 
 /// A session, and what it shows.
 pub fn toy() -> (Toy<Wasmtime>, MemoryOutputPipe) {

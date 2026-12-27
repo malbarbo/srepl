@@ -155,14 +155,14 @@ impl<R: Runtime> Repl for Toy<R> {
 mod tests {
     use super::*;
     use srepl::runtime::Import;
+    use srepl::runtime::native::wasmtime_wasi::WasiCtxBuilder;
+    use srepl::runtime::native::wasmtime_wasi::p2::pipe::MemoryOutputPipe;
     use srepl::runtime::native::{Options, Wasmtime};
     use srepl::session::Cell;
     use wasm_encoder::{
         CodeSection, EntityType, ExportKind, ExportSection, Function, FunctionSection,
         ImportSection, Module, TypeSection, ValType,
     };
-    use wasmtime_wasi::WasiCtxBuilder;
-    use wasmtime_wasi::p2::pipe::MemoryOutputPipe;
 
     /// A session, and its output, which has room for `capacity` bytes.
     fn toy(capacity: usize) -> (Toy<Wasmtime>, MemoryOutputPipe) {

@@ -8,10 +8,10 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 use srepl::runtime::native::Wasmtime;
+use srepl::runtime::native::wasmtime_wasi::p2::pipe::MemoryOutputPipe;
 use srepl::runtime::{TrapKind, Why};
 use srepl::shell::{Completion, Enter, Refused, Repl};
 use toy::repl::{Failure, Toy};
-use wasmtime_wasi::p2::pipe::MemoryOutputPipe;
 
 struct Session {
     toy: Toy<Wasmtime>,

@@ -6,6 +6,9 @@ use wasmtime::{
     AnyRef, Caller, Config, Engine, Extern, Func, GcHeapOutOfMemory, Instance, Linker, Module,
     Rooted, Store, ThrownException, Val, WasmBacktrace, WasmBacktraceDetails,
 };
+/// The crate of the WASI that [`Wasmtime::new`] takes, in the version that it
+/// takes.
+pub use wasmtime_wasi;
 use wasmtime_wasi::I32Exit;
 use wasmtime_wasi::p1::{self, WasiP1Ctx};
 

@@ -6,6 +6,7 @@
 use std::error::Error;
 use std::time::{Duration, Instant};
 
+use srepl::runtime::native::wasmtime_wasi::WasiCtxBuilder;
 use srepl::runtime::native::{Collector, Options, Wasmtime};
 use srepl::runtime::{Import, Runtime};
 use srepl::session::{Cell, Ended, Session};
@@ -14,7 +15,6 @@ use wasm_encoder::{
     BlockType, CodeSection, ExportKind, ExportSection, FieldType, Function, FunctionSection,
     HeapType, Module, RefType, StorageType, TypeSection, ValType,
 };
-use wasmtime_wasi::WasiCtxBuilder;
 
 /// An input of each kind, one a line. `toy/web/measure.ts` runs the same.
 const INPUTS: &str = include_str!("measure.txt");

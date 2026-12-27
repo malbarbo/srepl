@@ -12,7 +12,7 @@ use toy::repl::Toy;
 #[cfg(feature = "native")]
 fn runtime() -> Result<impl Runtime, Box<dyn Error>> {
     use srepl::runtime::native::{Options, Wasmtime};
-    let wasi = wasmtime_wasi::WasiCtxBuilder::new()
+    let wasi = srepl::runtime::native::wasmtime_wasi::WasiCtxBuilder::new()
         .inherit_stdio()
         .build_p1();
     let runtime = Wasmtime::new(wasi, Options::default())?;

@@ -16,11 +16,9 @@ required-features = ["native"]
 [features]
 default = ["native"]
 # The cells run on wasmtime, and not on the wasm of the host.
-native = ["srepl/native", "dep:wasmtime-wasi"]
+native = ["srepl/native"]
 
 [dependencies]
 srepl = { path = "..", default-features = false }
 # Writes the cells.
 wasm-encoder = { version = "0.254", default-features = false }
-# The WASI of the cells: the streams of the process, and pipes in the tests.
-wasmtime-wasi = { version = "48.0.3", default-features = false, features = ["p1"], optional = true }
