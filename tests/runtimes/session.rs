@@ -1,11 +1,19 @@
-//! The session on wasmtime, with cells written by hand.
-#![cfg(feature = "native")]
+//! The session on each runtime, with cells written by hand.
 
-use srepl::runtime::native::{Options, Wasmtime};
+use crate::{Tested, on_each_runtime};
 use srepl::runtime::{TrapKind, Why};
 use srepl::session::{Cell, Ended, Published, Session};
-use wasmtime_wasi::WasiCtxBuilder;
-use wasmtime_wasi::p2::pipe::MemoryOutputPipe;
+
+on_each_runtime! {
+    the_last_export_of_a_name_wins
+    a_name_of_the_session_is_not_that_of_the_export
+    a_cell_that_fails_publishes_nothing
+    what_a_cell_wrote_before_it_failed_stays
+    an_exit_gives_its_code
+    the_objects_and_the_functions_pass_from_a_cell_to_another
+    two_cells_write_through_one_memory
+    a_bug_of_the_compiler_is_named_before_the_cell_runs
+}
 
 /// A cell that publishes each export of `publishes` under its own name.
 fn cell(publishes: &[&str], wat: &str) -> Cell {
@@ -41,14 +49,8 @@ fn expect_x(value: i32) -> Cell {
     )
 }
 
-fn wasmtime() -> (Wasmtime, MemoryOutputPipe) {
-    let output = MemoryOutputPipe::new(1 << 16);
-    let wasi = WasiCtxBuilder::new().stdout(output.clone()).build_p1();
-    (Wasmtime::new(wasi, Options::default()).unwrap(), output)
-}
-
-fn session() -> Session<Wasmtime> {
-    Session::new(wasmtime().0)
+fn session<E: Tested>() -> Session<E> {
+    Session::new(E::with_output().0)
 }
 
 fn returned(ended: Ended) {
@@ -75,9 +77,8 @@ fn broken(ended: Ended) -> String {
     }
 }
 
-#[test]
-fn the_last_export_of_a_name_wins() {
-    let mut session = session();
+fn the_last_export_of_a_name_wins<E: Tested>() {
+    let mut session = session::<E>();
     let keeps_x = cell(
         &["old"],
         r#"(module (import "repl" "x" (global $x i32))
@@ -97,9 +98,8 @@ fn the_last_export_of_a_name_wins() {
     )]));
 }
 
-#[test]
-fn a_name_of_the_session_is_not_that_of_the_export() {
-    let mut session = session();
+fn a_name_of_the_session_is_not_that_of_the_export<E: Tested>() {
+    let mut session = session::<E>();
     let mut renamed = x(5);
     renamed.publishes.push(Published {
         name: "any text: x'".to_string(),
@@ -114,8 +114,7 @@ fn a_name_of_the_session_is_not_that_of_the_export() {
     returned(session.run(&[renamed, uses]));
 }
 
-#[test]
-fn a_cell_that_fails_publishes_nothing() {
+fn a_cell_that_fails_publishes_nothing<E: Tested>() {
     let failing = |code: &str| {
         cell(
             &["x"],
@@ -129,7 +128,7 @@ fn a_cell_that_fails_publishes_nothing() {
         )
     };
     for code in ["unreachable", "(throw $e)", "(call $exit (i32.const 3))"] {
-        let mut session = session();
+        let mut session = session::<E>();
         returned(session.run(&[x(1)]));
         let ended = session.run(&[x(4), failing(code), x(3)]);
         assert!(
@@ -140,9 +139,8 @@ fn a_cell_that_fails_publishes_nothing() {
     }
 }
 
-#[test]
-fn what_a_cell_wrote_before_it_failed_stays() {
-    let mut session = session();
+fn what_a_cell_wrote_before_it_failed_stays<E: Tested>() {
+    let mut session = session::<E>();
     let global = cell(
         &["g"],
         r#"(module (global (export "g") (mut i32) (i32.const 0)) (func (export "run")))"#,
@@ -162,8 +160,7 @@ fn what_a_cell_wrote_before_it_failed_stays() {
     returned(session.run(&[reads]));
 }
 
-#[test]
-fn an_exit_gives_its_code() {
+fn an_exit_gives_its_code<E: Tested>() {
     let exit = cell(
         &[],
         r#"(module
@@ -172,7 +169,7 @@ fn an_exit_gives_its_code() {
             (func (export "run") (call $exit (i32.const 3))))"#,
     );
     assert_eq!(
-        session().run(&[exit]),
+        session::<E>().run(&[exit]),
         Ended::Stopped {
             ran: 0,
             why: Why::Exit(3)
@@ -180,8 +177,7 @@ fn an_exit_gives_its_code() {
     );
 }
 
-#[test]
-fn the_objects_and_the_functions_pass_from_a_cell_to_another() {
+fn the_objects_and_the_functions_pass_from_a_cell_to_another<E: Tested>() {
     let types = "(rec (type $point (sub (struct (field i32)))))
                  (rec (type $get (func (param (ref $point)) (result i32))))";
     let first = cell(
@@ -209,11 +205,10 @@ fn the_objects_and_the_functions_pass_from_a_cell_to_another() {
                         (then unreachable))))"#
         ),
     );
-    returned(session().run(&[first, second]));
+    returned(session::<E>().run(&[first, second]));
 }
 
-#[test]
-fn two_cells_write_through_one_memory() {
+fn two_cells_write_through_one_memory<E: Tested>() {
     // `print` writes the bytes from 100 up to the length at 4.
     let first = cell(
         &["memory", "print"],
@@ -248,14 +243,13 @@ fn two_cells_write_through_one_memory() {
                 (if (call $write (i32.const 1) (i32.const 0) (i32.const 1) (i32.const 16))
                     (then unreachable))))"#,
     );
-    let (runtime, output) = wasmtime();
+    let (runtime, output) = E::with_output();
     returned(Session::new(runtime).run(&[first, through_the_first, by_itself]));
-    assert_eq!(output.contents(), "onetwoTwo");
+    assert_eq!(output.text(), "onetwoTwo");
 }
 
-#[test]
-fn a_bug_of_the_compiler_is_named_before_the_cell_runs() {
-    let mut session = session();
+fn a_bug_of_the_compiler_is_named_before_the_cell_runs<E: Tested>() {
+    let mut session = session::<E>();
     returned(session.run(&[x(1)]));
     // Each would trap if it ran.
     for (publishes, module, expected) in [
@@ -267,7 +261,7 @@ fn a_bug_of_the_compiler_is_named_before_the_cell_runs() {
         (
             &[],
             r#"(import "repl" "x" (global i64)) (func (export "run") unreachable)"#,
-            "`repl::x`",
+            &E::IMPORT("repl", "x"),
         ),
         (
             &[],
@@ -289,7 +283,7 @@ fn a_bug_of_the_compiler_is_named_before_the_cell_runs() {
         (
             &[],
             r#"(func (export "run") (result i32) unreachable)"#,
-            "type mismatch",
+            E::WRONG_RUN,
         ),
     ] {
         let message = broken(session.run(&[cell(publishes, &format!("(module {module})"))]));

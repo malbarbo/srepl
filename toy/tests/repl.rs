@@ -2,28 +2,39 @@
 //! and the prompt.
 #![cfg(feature = "native")]
 
+#[path = "../../tests/common/mod.rs"]
 mod common;
 
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-use srepl::runtime::native::Wasmtime;
-use srepl::runtime::native::wasmtime_wasi::p2::pipe::MemoryOutputPipe;
+use common::{Engine, Output};
 use srepl::runtime::{TrapKind, Why};
 use srepl::shell::{Completion, Enter, Refused, Repl};
 use toy::repl::{Failure, Toy};
 
-struct Session {
-    toy: Toy<Wasmtime>,
-    output: MemoryOutputPipe,
+on_each_runtime! {
+    the_values_are_shown
+    a_failure_defines_nothing_and_keeps_what_was_written
+    a_type_of_an_input_that_failed_is_not_a_later_one
+    a_type_that_took_the_name_of_another_is_another
+    a_stack_overflow_ends_the_input_only
+    a_frame_names_the_input_of_its_code
+    a_wrong_input_does_not_run
+    the_repl_answers_the_prompt
+}
+
+struct Session<E: Engine> {
+    toy: Toy<E>,
+    output: Output,
     read: usize,
 }
 
-impl Session {
-    fn new() -> Session {
-        let (toy, output) = common::toy();
+impl<E: Engine> Session<E> {
+    fn new() -> Session<E> {
+        let (runtime, output) = E::with_output();
         Session {
-            toy,
+            toy: Toy::new(runtime).expect("the runtime runs"),
             output,
             read: 0,
         }
@@ -32,8 +43,8 @@ impl Session {
     /// Runs an input: what it showed, and how it failed if it did.
     fn run(&mut self, input: &str) -> (String, Option<String>) {
         let result = self.toy.input(input);
-        let output = self.output.contents();
-        let shown = String::from_utf8(output[self.read..].to_vec()).expect("the output is text");
+        let output = self.output.text();
+        let shown = output[self.read..].to_string();
         self.read = output.len();
         (shown, result.err().map(|failure| failure.to_string()))
     }
@@ -48,9 +59,8 @@ impl Session {
     }
 }
 
-#[test]
-fn the_values_are_shown() {
-    let mut session = Session::new();
+fn the_values_are_shown<E: Engine>() {
+    let mut session = Session::<E>::new();
     session.shows("0; 1200; 3-5", "0\n1200\n-2\n");
     session.shows("0-9223372036854775807-1", "-9223372036854775808\n");
     session.shows("type A(x: Int, f: fn() -> Int); type B(a: A)", "");
@@ -73,9 +83,8 @@ fn the_values_are_shown() {
     session.shows(&format!("M({ls})"), &format!("M({lines})\n"));
 }
 
-#[test]
-fn a_failure_defines_nothing_and_keeps_what_was_written() {
-    let mut session = Session::new();
+fn a_failure_defines_nothing_and_keeps_what_was_written<E: Engine>() {
+    let mut session = Session::<E>::new();
     session.shows(
         "var x = 1; let y = 1; def f() -> Int = 1; fn g() -> Int = f()",
         "",
@@ -89,18 +98,16 @@ fn a_failure_defines_nothing_and_keeps_what_was_written() {
     session.fails("z", "", "error: there is no `z`");
 }
 
-#[test]
-fn a_type_of_an_input_that_failed_is_not_a_later_one() {
-    let mut session = Session::new();
+fn a_type_of_an_input_that_failed_is_not_a_later_one<E: Engine>() {
+    let mut session = Session::<E>::new();
     session.shows("type A(); var a = A()", "");
     session.fails("type B < A(n: Int); a = B(5); fail", "", "failed");
     // The same structure, and another type.
     session.shows("type B < A(n: Int); a is B; a; B(6) is B", "0\nB(5)\n1\n");
 }
 
-#[test]
-fn a_type_that_took_the_name_of_another_is_another() {
-    let mut session = Session::new();
+fn a_type_that_took_the_name_of_another_is_another<E: Engine>() {
+    let mut session = Session::<E>::new();
     session.shows(
         "type A(n: Int); fn old(a: A) -> Int = a.n; let a = A(1)",
         "",
@@ -109,16 +116,14 @@ fn a_type_that_took_the_name_of_another_is_another() {
     session.fails("old(A(1))", "", "error: `A(1)` is of type A, not A");
 }
 
-#[test]
-fn a_stack_overflow_ends_the_input_only() {
-    let mut session = Session::new();
+fn a_stack_overflow_ends_the_input_only<E: Engine>() {
+    let mut session = Session::<E>::new();
     session.fails("def f() -> Int = 1 + f(); 1; f()", "1\n", "stack overflow");
     session.shows("2", "2\n");
 }
 
-#[test]
-fn a_frame_names_the_input_of_its_code() {
-    let mut session = Session::new();
+fn a_frame_names_the_input_of_its_code<E: Engine>() {
+    let mut session = Session::<E>::new();
     session.shows("def f(n: Int) -> Int = n", "");
     session.shows("fn g() -> Int = f(1)", "");
     session.shows("def f(n: Int) -> Int = f(n) + 1", "");
@@ -126,6 +131,9 @@ fn a_frame_names_the_input_of_its_code() {
         panic!("it did not trap");
     };
     assert_eq!(trap.kind, TrapKind::StackOverflow);
+    let innermost = &trap.frames[0];
+    assert_eq!(innermost.module.as_deref(), Some("input 3"));
+    assert_eq!(innermost.func.as_deref(), Some("f"));
     let mut calls: Vec<_> = trap
         .frames
         .iter()
@@ -143,9 +151,8 @@ fn a_frame_names_the_input_of_its_code() {
     );
 }
 
-#[test]
-fn a_wrong_input_does_not_run() {
-    let mut session = Session::new();
+fn a_wrong_input_does_not_run<E: Engine>() {
+    let mut session = Session::<E>::new();
     session.shows(
         "type A(n: Int); type B < A(); let y = 1; def f(n: Int) -> Int = n",
         "",
@@ -168,9 +175,8 @@ fn a_wrong_input_does_not_run() {
     }
 }
 
-#[test]
-fn the_repl_answers_the_prompt() {
-    let mut session = Session::new();
+fn the_repl_answers_the_prompt<E: Engine>() {
+    let mut session = Session::<E>::new();
     session.shows(
         "type Apple(); let apple = 1; fn at(a: Apple) -> Int = 1",
         "",

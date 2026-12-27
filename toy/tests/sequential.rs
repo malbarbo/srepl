@@ -2,29 +2,37 @@
 //! in an input of its own.
 #![cfg(feature = "native")]
 
+#[path = "../../tests/common/mod.rs"]
 mod common;
 
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::thread;
 
+use common::Engine;
 use toy::generate::{List, Random};
+use toy::repl::Toy;
+
+on_each_runtime! {
+    an_input_means_its_phrases_one_after_the_other
+}
 
 const LISTS: u64 = 200;
 
 /// What the inputs show in a new session.
-fn output(inputs: &[String]) -> String {
-    let (mut toy, output) = common::toy();
+fn output<E: Engine>(inputs: &[String]) -> String {
+    let (runtime, output) = E::with_output();
+    let mut toy = Toy::new(runtime).expect("the runtime runs");
     for input in inputs {
         if let Err(failure) = toy.input(input) {
             panic!("{failure}, in `{input}`");
         }
     }
-    String::from_utf8(output.contents().to_vec()).expect("the output is text")
+    output.text()
 }
 
-fn assert_same(seed: u64, inputs: &[String], expected: &str) {
-    let shown = output(inputs);
+fn assert_same<E: Engine>(seed: u64, inputs: &[String], expected: &str) {
+    let shown = output::<E>(inputs);
     if shown != expected {
         let line = shown
             .lines()
@@ -37,8 +45,7 @@ fn assert_same(seed: u64, inputs: &[String], expected: &str) {
     }
 }
 
-#[test]
-fn an_input_means_its_phrases_one_after_the_other() {
+fn an_input_means_its_phrases_one_after_the_other<E: Engine>() {
     let next = AtomicU64::new(0);
     let (lists, kept, seen) = (
         AtomicUsize::new(0),
@@ -56,9 +63,9 @@ fn an_input_means_its_phrases_one_after_the_other() {
                     let Some(list) = List::new(seed) else {
                         continue;
                     };
-                    assert_same(seed, &[list.whole()], &list.output);
+                    assert_same::<E>(seed, &[list.whole()], &list.output);
                     let cut = list.cut(&mut Random::new(seed));
-                    assert_same(seed, &cut, &list.output);
+                    assert_same::<E>(seed, &cut, &list.output);
                     lists.fetch_add(1, Ordering::Relaxed);
                     kept.fetch_add((list.old_kept > 0).into(), Ordering::Relaxed);
                     seen.fetch_add((list.new_seen > 0).into(), Ordering::Relaxed);

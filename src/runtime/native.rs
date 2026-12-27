@@ -321,13 +321,6 @@ mod tests {
         }
     }
 
-    fn broken(result: Result<impl std::fmt::Debug, Why>) -> String {
-        match result {
-            Err(Why::Broken(message)) => message,
-            other => panic!("not broken: {other:?}"),
-        }
-    }
-
     /// Its initializer runs as code, so it stops at the epoch.
     const NULL_GLOBAL: &str = r#"(module
         (type $t (struct))
@@ -336,11 +329,6 @@ mod tests {
 
     const LOOP: &str = r#"(module $forever
         (func $spin (export "run") (loop $l (br $l))))"#;
-
-    #[test]
-    fn a_null_global_starts_in_the_first_module() {
-        assert_eq!(run(&mut runtime(), NULL_GLOBAL), Ok(()));
-    }
 
     #[test]
     fn a_stop_ends_a_loop_and_not_the_run_after_it() {
@@ -370,24 +358,6 @@ mod tests {
     }
 
     #[test]
-    fn what_stops_a_start_function_is_not_a_broken_module() {
-        let start = |code: &str| {
-            let wat = format!(
-                r#"(module
-                (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
-                (memory (export "memory") 1) (tag $e) (type $big (array i64))
-                (func $start {code}) (start $start))"#
-            );
-            instantiate(&mut runtime(), &wat).map(drop)
-        };
-        assert_eq!(start("(call $exit (i32.const 7))"), Err(Why::Exit(7)));
-        assert_eq!(trap(start("unreachable")).kind, TrapKind::Unreachable);
-        assert_eq!(trap(start("(throw $e)")).kind, TrapKind::Other);
-        let too_large = "(drop (array.new_default $big (i32.const 0x7fffffff)))";
-        assert_eq!(trap(start(too_large)).kind, TrapKind::Other);
-    }
-
-    #[test]
     fn a_global_that_fills_the_heap_is_not_a_broken_module() {
         // The first is more than what the 64 MB leave of the 4 GB of a heap,
         // and the second more than any heap has.
@@ -403,45 +373,11 @@ mod tests {
     }
 
     #[test]
-    fn a_trap_says_its_kind() {
-        for (code, kind) in [
-            ("unreachable", TrapKind::Unreachable),
-            ("call $f", TrapKind::StackOverflow),
-            (
-                "(drop (i32.load (i32.const -1)))",
-                TrapKind::MemoryOutOfBounds,
-            ),
-            (
-                "(drop (i32.div_s (i32.const 1) (i32.const 0)))",
-                TrapKind::IntegerDivisionByZero,
-            ),
-            (
-                "(drop (i32.div_s (i32.const 0x80000000) (i32.const -1)))",
-                TrapKind::IntegerOverflow,
-            ),
-            (
-                "(drop (call_indirect (result i32) (i32.const 0)))",
-                TrapKind::BadSignature,
-            ),
-            (
-                "(call_indirect (i32.const 1))",
-                TrapKind::IndirectCallToNull,
-            ),
-            ("(call_indirect (i32.const 9))", TrapKind::TableOutOfBounds),
-            ("(drop (ref.as_non_null (ref.null any)))", TrapKind::Other),
-            ("(throw $e)", TrapKind::Other),
-        ] {
-            let wat = format!(
-                r#"(module (memory 1) (table 2 funcref) (elem (i32.const 0) $f) (tag $e)
-                    (func $f (export "run") {code}))"#
-            );
-            let mut runtime = runtime();
-            let trap = trap(run(&mut runtime, &wat));
-            assert_eq!(trap.kind, kind, "{code}");
-            assert_eq!(trap.frames[0].func.as_deref(), Some("f"), "{code}");
-            assert!(!runtime.store.has_pending_exception(), "{code}");
-            assert_eq!(run(&mut runtime, NULL_GLOBAL), Ok(()), "after {code}");
-        }
+    fn an_exception_that_nothing_caught_does_not_stay_in_the_store() {
+        let mut runtime = runtime();
+        let wat = r#"(module (tag $e) (func (export "run") (throw $e)))"#;
+        assert_eq!(trap(run(&mut runtime, wat)).kind, TrapKind::Other);
+        assert!(!runtime.store.has_pending_exception());
     }
 
     #[test]
@@ -473,96 +409,6 @@ mod tests {
             run(&mut with(options), wat)
         });
         assert_eq!(large.unwrap().join().unwrap(), Ok(()));
-    }
-
-    #[test]
-    fn an_exit_gives_its_code() {
-        let wat = r#"(module
-            (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
-            (memory (export "memory") 1)
-            (func (export "run") (call $exit (i32.const 7)) unreachable))"#;
-        let mut runtime = runtime();
-        assert_eq!(run(&mut runtime, wat), Err(Why::Exit(7)));
-        assert_eq!(run(&mut runtime, NULL_GLOBAL), Ok(()));
-    }
-
-    /// Calls `$f`, whose body is `code`, through `wasm_try`, and traps with a
-    /// division by zero if the answer is not `answer`.
-    fn try_(code: &str, answer: i32) -> Result<(), Why> {
-        let wat = format!(
-            r#"(module
-            (import "env" "wasm_try" (func $try (param funcref anyref) (result i32)))
-            (import "env" "check_interrupt" (func $check (result i32)))
-            (tag $e)
-            (elem declare func $f)
-            (func $f (param anyref) {code})
-            (func (export "run")
-                (if (call $check) (then unreachable))
-                (if (i32.ne (call $try (ref.func $f) (ref.i31 (i32.const 5)))
-                            (i32.const {answer}))
-                    (then (drop (i32.div_s (i32.const 1) (i32.const 0)))))))"#
-        );
-        run(&mut runtime(), &wat)
-    }
-
-    #[test]
-    fn wasm_try_goes_on_after_a_stack_overflow() {
-        assert_eq!(try_("(call $f (local.get 0))", 1), Ok(()));
-    }
-
-    #[test]
-    fn wasm_try_passes_the_value() {
-        let traps_unless_5 = "(if (i32.ne (i31.get_s (ref.cast (ref i31) (local.get 0)))
-                                          (i32.const 5)) (then unreachable))";
-        assert_eq!(try_(traps_unless_5, 0), Ok(()));
-    }
-
-    #[test]
-    fn wasm_try_stops_at_nothing_else() {
-        assert_eq!(trap(try_("unreachable", 1)).kind, TrapKind::Unreachable);
-        assert_eq!(trap(try_("(throw $e)", 1)).kind, TrapKind::Other);
-    }
-
-    #[test]
-    fn an_import_that_the_host_lacks_is_named() {
-        let wat = r#"(module (import "env" "nothing" (func)))"#;
-        assert_eq!(
-            broken(instantiate(&mut runtime(), wat)),
-            "the host has no `env.nothing`"
-        );
-    }
-
-    #[test]
-    fn an_import_of_another_type_is_named() {
-        let mut runtime = runtime();
-        let instance = instantiate(&mut runtime, NULL_GLOBAL).unwrap();
-        let global = runtime.export(&instance, "g").unwrap();
-        let wasm = wat::parse_str(r#"(module (import "repl" "x" (global i32)))"#).unwrap();
-        let message = broken(runtime.instantiate(&wasm, &[Import::Export(&global)]));
-        assert!(message.contains("`repl::x`"), "{message}");
-        assert!(message.contains("expected global"), "{message}");
-    }
-
-    #[test]
-    fn a_module_that_is_not_valid_is_broken() {
-        let message = broken(runtime().instantiate(b"\0asm\x01\0\0\0\x01", &[]));
-        assert!(message.contains("offset"), "{message}");
-        let one = wat::parse_str(r#"(module (import "a" "b" (func)))"#).unwrap();
-        assert_eq!(
-            broken(runtime().instantiate(&one, &[])),
-            "0 values for 1 imports"
-        );
-    }
-
-    #[test]
-    fn a_run_of_another_type_is_broken() {
-        let wat = r#"(module (func (export "run") (param i32)))"#;
-        broken(run(&mut runtime(), wat));
-        let wat = r#"(module (memory (export "run") 1))"#;
-        assert_eq!(
-            broken(run(&mut runtime(), wat)),
-            "a call of what is not a function"
-        );
     }
 
     #[test]
