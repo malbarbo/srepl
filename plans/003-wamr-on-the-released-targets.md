@@ -11,7 +11,8 @@ Status: reviewed, by two subagents on 2026-12-27.
   all the stack of the main thread on musl, and one on the depth of the calls.
 
 The author ran again the overflow on musl, and read the code of the other
-findings. What was not run on a real Windows or macOS is said where it matters.
+findings. After the reviews the user took WAMR out of the workflow, so WAMR on
+Windows and macOS left the steps.
 
 The feature `wamr` builds only for x86_64 Linux with glibc. sgleam and spython
 release five targets, the same in the `release.yaml` of both:
@@ -24,9 +25,14 @@ release five targets, the same in the `release.yaml` of both:
 | `x86_64-apple-darwin` | `macos-15-intel` |
 | `aarch64-apple-darwin` | `macos-15` |
 
-After this plan the feature builds for the five, and for x86_64 and aarch64 Linux
-with glibc, where srepl is developed. Any other target is refused, as today, with
-a message that names it.
+After this plan the feature builds for the two of Linux with musl, and for x86_64
+and aarch64 Linux with glibc, where srepl is developed. Any other target is
+refused, as today, with a message that names it. A workflow of GitHub tests srepl
+on the five targets, with wasmtime only.
+
+WAMR on Windows and macOS is left for later, since the user keeps WAMR out of the
+workflow for now and nothing else runs it there. What the experiment and the
+reviews found about them stays here, in "Later: macOS" and "Later: Windows".
 
 ## What an experiment showed
 
@@ -44,7 +50,7 @@ On 2026-12-27, in a copy of `cb99b87` with the source of WAMR of `flake.lock`
   first the trap has no frames, and both tests fail the same way on x86_64 when
   the order is forced.
 - **Windows**, as `x86_64-pc-windows-gnu` in Wine, with WAMR built by `zig cc`:
-  92 of 94 pass. What it took is in "Windows". The two that fail are
+  92 of 94 pass. What it took is in "Later: Windows". The two that fail are
   `a_file_that_a_cell_opens_is_open_in_the_next` and
   `the_prompt_reads_inputs_and_commands` of the toy, where the output `3` of the
   first cell is missing. Both are in the WASI of WAMR for Windows, and not in
@@ -62,17 +68,15 @@ does not need the change, and it is for the fork.
 ## The build
 
 `build.rs` maps `CARGO_CFG_TARGET_ARCH` and `CARGO_CFG_TARGET_OS` to
-`WAMR_BUILD_TARGET` (`X86_64`, `AARCH64`) and `WAMR_BUILD_PLATFORM` (`linux`,
-`darwin`, `windows`) and gives both to cmake. The names in
-`wamr/CMakeLists.txt` go away.
+`WAMR_BUILD_TARGET` (`X86_64`, `AARCH64`) and `WAMR_BUILD_PLATFORM` (`linux`) and
+gives both to cmake. The names in `wamr/CMakeLists.txt` go away.
 
 The C compiler is the one that the crate `cc` finds for the target. Only its path
 goes to cmake, in `CMAKE_C_COMPILER`, since its arguments have flags of a debug
-build. A `CC` with arguments is refused with a message. For MSVC cmake finds the
-compiler by itself. When the target is not the host, cmake also gets
-`CMAKE_SYSTEM_NAME` and `CMAKE_SYSTEM_PROCESSOR`. The script runs again when a
-variable that it or cmake reads changes: `CC*`, `CFLAGS*`, `CMAKE_GENERATOR` and
-`MACOSX_DEPLOYMENT_TARGET`.
+build. A `CC` with arguments is refused with a message. When the target is not
+the host, cmake also gets `CMAKE_SYSTEM_NAME` and `CMAKE_SYSTEM_PROCESSOR`. The
+script runs again when a variable that it or cmake reads changes: `CC*`, `CFLAGS*`
+and `CMAKE_GENERATOR`.
 
 The shell of the flake exports `CC=gcc`, which `cc` takes for any target that has
 no variable of its own, so a build for musl would use the compiler for glibc and
@@ -80,16 +84,14 @@ say nothing. So the flake sets, with full paths, `CC_<target>` and
 `CARGO_TARGET_<TARGET>_LINKER` for the two musl targets, and qemu as
 `CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUNNER`.
 
-With MSVC, cmake writes the library in a directory of the configuration. The
-build passes `--config Release`, and `CMAKE_ARCHIVE_OUTPUT_DIRECTORY_RELEASE`
-names the directory.
+## Later: macOS
 
 For macOS the build passes `CMAKE_OSX_ARCHITECTURES`, and
 `CMAKE_OSX_DEPLOYMENT_TARGET` with the version that
 `rustc --print deployment-target` gives. Without it the C is built for the version
 of the SDK, newer than that of the Rust code.
 
-## Windows
+## Later: Windows
 
 - `Options::inherit_stdio` and the descriptors that WAMR takes use `AsFd` and
   `AsRawFd`. On Windows they are `AsHandle` and `AsRawHandle`: WAMR takes a
@@ -99,16 +101,20 @@ of the SDK, newer than that of the Rust code.
 - The C is C11, with `/experimental:c11atomics` only for MSVC, as in the build of
   WAMR for Windows.
 - The program links `ws2_32`, `ntdll`, `bcrypt` and `pathcch`.
+- With MSVC, cmake writes the library in a directory of the configuration. The
+  build passes `--config Release`, and `CMAKE_ARCHIVE_OUTPUT_DIRECTORY_RELEASE`
+  names the directory.
 - The C uses the dynamic runtime of C, as Rust does by default. `build.rs`
   refuses `crt-static` on Windows with a message. sgleam and spython do not use
   it.
 - MSVC has no labels as values, so the interpreter uses a `switch`, and is
-  slower. The workflow runs the example `measure` in release to say by how much.
+  slower. The example `measure` has to say by how much.
 
 ## What the fork gives
 
-This plan does not change the fork. These are for the work there, and each step
-below that needs one waits for it, and then updates `flake.lock`:
+This plan does not change the fork. These are for the work there. The one of musl
+is needed by a step below, which then updates `flake.lock`. The others are for
+later:
 
 - **Musl, before a release**: the real size of the stack of the main thread. The
   musl of a static program answers 128 KiB, the part in use, where the limit is
@@ -147,7 +153,10 @@ for Windows asks for more with `/STACK:8388608`, as spython does. The doc of
   prints: the test of the memory, which reads `/proc`. On Windows the test of
   Ctrl-C is ignored the same way, and its item stays in `PENDING.md`. `measure`
   leaves the memory out where it can not read it.
-- The other three targets need a CI, which srepl does not have.
+- The workflow runs `cargo test --workspace --target` for each of the five
+  targets, with the default features, so without WAMR. This was not run before on
+  musl, Windows or macOS. A defect of srepl that it finds is fixed here. One that
+  is not small goes to `PENDING.md` and to the user.
 - A test of `session.rs` fails if a cell takes more than 200 ms, which a loaded
   runner may do. `PENDING.md` has it.
 
@@ -160,23 +169,15 @@ repositories do not change in this plan.
 
 ## Decisions of the user
 
-1. **The crate `cc`**, as an optional build dependency of the feature `wamr`. It
-   is in `Cargo.lock` already, through wasmtime. Without it `build.rs` would look
-   for the compiler by hand.
-2. **How to test Windows and macOS.** A workflow of GitHub in srepl, with the
-   five targets on the runners above. It has two costs:
-   - The flake is only for x86_64 Linux, and also needs the private simplecode.
-     So the workflow takes Rust from rustup, at the version of the flake, and
-     cmake and musl from the runner. This is an exception to "The build and the
-     checks do not depend on anything installed on the machine outside the flake"
-     of `AGENTS.md`. `make check` and `make test-web` stay local.
-   - The fork is private and srepl is public, so the workflow needs a read-only
-     deploy key of `wamr-work` as a secret. A run without the secret, as that of a
-     pull request from a fork, skips the job and says so. There is no
-     `pull_request_target`, no `-vv`, and no cache of `target/` or of the source.
-     The log is public, and a warning of the compiler quotes lines of the source.
-
-   The other way is to test on machines of the user.
+1. **The crate `cc`** is an optional build dependency of the feature `wamr`. It is
+   in `Cargo.lock` already, through wasmtime. Without it `build.rs` would look for
+   the compiler by hand.
+2. **A workflow of GitHub, without WAMR for now.** It has the five targets on the
+   runners above. It needs no secret, and nothing of the fork reaches its log.
+   The flake is only for x86_64 Linux and needs the private simplecode, so the
+   workflow takes Rust from rustup, at the version of the flake, and musl from the
+   runner. This goes under "Exceptions" of `AGENTS.md`. `make check`,
+   `make test-web` and `make test-musl` stay local.
 
 ## Options weighed
 
@@ -184,9 +185,11 @@ repositories do not change in this plan.
   adds one more crate and also chooses flags for WAMR.
 - **`zig cc`** for all the targets. It is one package, but the releases use the
   compilers of each system, and it can not build for macOS as it is.
-- **Windows and macOS later**, with only musl now. It is the smaller plan, and
-  what the experiment proved. The steps below come in this order, so it is also
-  where the work can stop.
+- **WAMR in the workflow**, with a read-only deploy key of `wamr-work` as a secret
+  of srepl. The log is public, and a warning of the compiler quotes lines of the
+  source. The user left it out for now.
+- **WAMR on Windows and macOS without a test.** The code would be there and nobody
+  would know that it works.
 
 ## Steps
 
@@ -194,10 +197,10 @@ Each step updates `AGENTS.md`, the README, `Cargo.toml` and the messages that it
 makes untrue.
 
 1. The tests of a Stop.
-2. `build.rs` and `CMakeLists.txt` for musl and aarch64, the flake, the test of
+2. The workflow, with wasmtime, and what is ignored outside Linux. The user pushes,
+   or asks for the push, that runs it.
+3. `build.rs` and `CMakeLists.txt` for musl and aarch64, the flake, the test of
    the 400 cells and `make test-musl`. It ends when the fork gives the stack of
    the main thread.
-3. The workflow, with the two musl targets.
-4. macOS.
-5. Windows. It ends when the fork gives its part.
-6. `/code-review medium` and `/simplify`.
+4. `/code-review medium` and `/simplify`. WAMR on macOS and Windows goes to
+   `PENDING.md`.
