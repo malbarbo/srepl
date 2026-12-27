@@ -1,10 +1,15 @@
-//! Writes the import section of a cell again, with the names that WAMR links
-//! by.
+//! Writes the import and the export sections of a cell again, with the names
+//! that WAMR links by.
 //!
 //! WAMR gives an import what the module registered under its first name exports
 //! under the second. The names of a cell are those of its session, so each
 //! import of an earlier cell gets the name that the runtime registered the cell
 //! with, and that of the export.
+//!
+//! WAMR also gives a meaning to some names of exports: it calls
+//! `__post_instantiate` by itself, takes `_start` for a program, and cuts a
+//! memory by `__heap_base`. A cell exports what the user named, so [`exported`]
+//! gives each export a name that means nothing.
 
 use std::ffi::CString;
 use std::ops::Range;
@@ -19,8 +24,18 @@ use wasmparser::{
 pub(super) struct Origin {
     /// The name that the runtime registered the cell with.
     pub module: String,
-    /// The name of the export.
+    /// The name of the export, by [`exported`].
     pub export: CString,
+}
+
+/// The name that WAMR knows the export `name` by.
+pub(super) fn exported(name: &str) -> String {
+    // The one that its WASI asks for, by the specification of WASI.
+    if name == "memory" {
+        name.to_string()
+    } else {
+        format!(".{name}")
+    }
 }
 
 /// A module that WAMR can link.
@@ -59,6 +74,7 @@ const WASM_TRY: (&str, &str) = ("env", "wasm_try");
 
 const TYPE_SECTION: u8 = 1;
 const IMPORT_SECTION: u8 = 2;
+const EXPORT_SECTION: u8 = 7;
 const CUSTOM_SECTION: u8 = 0;
 
 /// Gives each import of `wasm` what `origins` has for it, in the same order,
@@ -112,6 +128,11 @@ pub(super) fn relink(wasm: &[u8], origins: Vec<Option<Origin>>) -> Result<Relink
                     imports.push(linked);
                 }
                 write_section(&mut relinked, IMPORT_SECTION, &section);
+                continue;
+            }
+            EXPORT_SECTION => {
+                let section = exports(wasm, contents).map_err(invalid)?;
+                write_section(&mut relinked, EXPORT_SECTION, &section);
                 continue;
             }
             CUSTOM_SECTION if contents.read_string().map_err(invalid)? == "name" => {
@@ -226,6 +247,22 @@ fn is_wasm_try(
     }))
 }
 
+/// The contents of an export section, with the names of [`exported`].
+fn exports(wasm: &[u8], mut section: BinaryReader<'_>) -> Result<Vec<u8>, BinaryReaderError> {
+    let count = section.read_var_u32()?;
+    let mut exports = Vec::new();
+    write_u32(&mut exports, count as usize);
+    for _ in 0..count {
+        write_name(&mut exports, exported(section.read_string()?).as_bytes());
+        let start = section.original_position();
+        // The kind and the index.
+        section.read_u8()?;
+        section.read_var_u32()?;
+        exports.extend(&wasm[start..section.original_position()]);
+    }
+    Ok(exports)
+}
+
 fn write_section(out: &mut Vec<u8>, id: u8, contents: &[u8]) {
     out.push(id);
     write_name(out, contents);
@@ -316,11 +353,24 @@ mod tests {
     }
 
     #[test]
-    fn a_module_with_no_import_is_the_same() {
+    fn a_module_with_no_import_and_no_export_is_the_same() {
         let wasm = wat::parse_str("(module (func))").unwrap();
         let relinked = relink(&wasm, Vec::new()).unwrap();
         assert_eq!(relinked.wasm, wasm);
         assert_eq!(relinked.names, []);
+    }
+
+    #[test]
+    fn an_export_gets_a_name_that_means_nothing() {
+        let wat = |start: &str, dotted: &str| {
+            let wat = format!(
+                r#"(module (memory (export "memory") 1) (func (export "{start}"))
+                    (func (export "{dotted}")))"#
+            );
+            wat::parse_str(wat).unwrap()
+        };
+        let relinked = relink(&wat("_start", "._start"), Vec::new()).unwrap();
+        assert_eq!(relinked.wasm, wat("._start", ".._start"));
     }
 
     #[test]

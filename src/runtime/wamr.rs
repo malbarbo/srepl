@@ -25,7 +25,7 @@ use std::sync::{Arc, OnceLock};
 use wasmparser::{BinaryReader, Name, NameSectionReader};
 
 use super::{Frame, Import, Runtime, Trap, TrapKind, Why, ctrl_c};
-use relink::{Kind, Linked, Origin, Relinked, another_type, relink};
+use relink::{Kind, Linked, Origin, Relinked, another_type, exported, relink};
 
 /// How a [`Wamr`] is configured.
 #[derive(Debug)]
@@ -114,6 +114,7 @@ pub struct CellId {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Export {
     cell: CellId,
+    /// The one that WAMR knows it by.
     name: CString,
 }
 
@@ -349,7 +350,7 @@ impl Runtime for Wamr {
     fn export(&mut self, instance: &CellId, name: &str) -> Option<Export> {
         let module = self.cell(*instance).module;
         // For WAMR a name ends at a 0, so it has no export with one.
-        let name = CString::new(name).ok()?;
+        let name = CString::new(exported(name)).ok()?;
         // SAFETY: the module is loaded, the indices are of its exports, and the
         // name of each is a text that lives as long as the module.
         let found = unsafe {

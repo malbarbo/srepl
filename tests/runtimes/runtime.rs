@@ -29,6 +29,8 @@ on_each_runtime! {
     wasm_try_takes_one_type_of_function
     an_export_lives_after_its_instance_is_dropped
     two_runtimes_run_in_two_threads
+    a_name_of_an_export_means_nothing
+    a_memory_has_the_size_that_its_cell_declares
 }
 
 fn runtime<E: Tested>() -> E {
@@ -605,4 +607,47 @@ fn an_exception_of_a_cell_is_caught_in_another<E: Tested>() {
                         (try_table (catch $e $caught) (call $throws)) (i32.const 0)))
                 (then unreachable))))"#;
     assert_eq!(run_with(&mut runtime, wat, &[&e, &throws]), Ok(()));
+}
+
+fn a_name_of_an_export_means_nothing<E: Tested>() {
+    // Names that the tools of C give to what a host calls by itself.
+    for name in [
+        "_start",
+        "_initialize",
+        "__post_instantiate",
+        "__wasm_call_ctors",
+    ] {
+        let mut runtime = runtime::<E>();
+        let traps =
+            format!(r#"(module (func (export "{name}") unreachable) (func (export "run")))"#);
+        assert_eq!(run(&mut runtime, &traps), Ok(()), "{name}");
+        // With the WASI, a parameter, and a later cell that calls it.
+        let wat = format!(
+            r#"(module
+            (import "wasi_snapshot_preview1" "proc_exit" (func (param i32)))
+            (memory (export "memory") 1)
+            (func (export "{name}") (param i32) (if (local.get 0) (then unreachable))))"#
+        );
+        let [func] = exports(&mut runtime, &wat, [name]);
+        let calls = format!(
+            r#"(module (import "repl" "{name}" (func $f (param i32)))
+            (func (export "run") (call $f (i32.const 0))))"#
+        );
+        assert_eq!(run_with(&mut runtime, &calls, &[&func]), Ok(()), "{name}");
+    }
+}
+
+fn a_memory_has_the_size_that_its_cell_declares<E: Tested>() {
+    let mut runtime = runtime::<E>();
+    // The globals by which the linker of C says where the heap starts.
+    let wat = r#"(module (memory (export "memory") 2)
+        (global (export "__data_end") i32 (i32.const 1024))
+        (global $sp (mut i32) (i32.const 66560))
+        (global (export "__heap_base") i32 (i32.const 66560)))"#;
+    let [memory] = exports(&mut runtime, wat, ["memory"]);
+    let wat = r#"(module (import "repl" "memory" (memory 2))
+        (func (export "run")
+            (if (i32.ne (memory.size) (i32.const 2)) (then unreachable))
+            (i32.store (i32.const 100000) (i32.const 1))))"#;
+    assert_eq!(run_with(&mut runtime, wat, &[&memory]), Ok(()));
 }
