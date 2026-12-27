@@ -1,6 +1,6 @@
 # WAMR on the targets that sgleam and spython release
 
-Status: reviewed, by two subagents on 2026-12-27.
+Status: in progress, from `5f810d3`. Reviewed by two subagents on 2026-12-27:
 
 - One checked the build, the tests and the CI against `build.rs`, the flake, the
   crate `cc` and the workflows of sgleam and spython. Because of it the flake
