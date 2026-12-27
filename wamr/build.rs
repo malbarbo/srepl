@@ -15,9 +15,10 @@ pub fn build() {
     println!("cargo::rerun-if-env-changed=CMAKE_GENERATOR");
     let target = env::var("TARGET").unwrap();
     let [arch, os] = ["ARCH", "OS"].map(|part| env::var(format!("CARGO_CFG_TARGET_{part}")));
-    let (arch, wamr_target) = match (arch.as_deref(), os.as_deref()) {
-        (Ok("x86_64"), Ok("linux")) => ("x86_64", "X86_64"),
-        (Ok("aarch64"), Ok("linux")) => ("aarch64", "AARCH64"),
+    let (arch, os) = (arch.unwrap(), os.unwrap());
+    let wamr_target = match (arch.as_str(), os.as_str()) {
+        ("x86_64", "linux") => "X86_64",
+        ("aarch64", "linux") => "AARCH64",
         _ => {
             panic!("the feature wamr only supports Linux on x86_64 and aarch64, and not {target}")
         }
@@ -72,7 +73,15 @@ pub fn build() {
     if target != env::var("HOST").unwrap() {
         configure
             .arg("-DCMAKE_SYSTEM_NAME=Linux")
+            // WAMR is a library, so the compiler does not have to link a program.
+            .arg("-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY")
             .arg(format!("-DCMAKE_SYSTEM_PROCESSOR={arch}"));
+        // One clang builds for every target.
+        if compiler.is_like_clang() {
+            configure
+                .arg(format!("-DCMAKE_C_COMPILER_TARGET={target}"))
+                .arg(format!("-DCMAKE_ASM_COMPILER_TARGET={target}"));
+        }
     }
     run(&mut configure);
     run(Command::new("cmake")
