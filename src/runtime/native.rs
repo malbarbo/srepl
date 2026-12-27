@@ -268,6 +268,7 @@ mod tests {
     use std::thread;
     use std::time::Duration;
     use wasmtime_wasi::WasiCtxBuilder;
+    use wasmtime_wasi::p2::pipe::MemoryOutputPipe;
 
     fn runtime() -> Wasmtime {
         with(Options::default())
@@ -327,15 +328,27 @@ mod tests {
         (global $g (export "g") (mut (ref null $t)) (ref.null $t))
         (func (export "run") (global.set $g (struct.new $t))))"#;
 
+    /// Writes a byte and never ends.
     const LOOP: &str = r#"(module $forever
-        (func $spin (export "run") (loop $l (br $l))))"#;
+        (import "wasi_snapshot_preview1" "fd_write"
+            (func $write (param i32 i32 i32 i32) (result i32)))
+        (memory (export "memory") 1)
+        (data (i32.const 0) "\08\00\00\00\01\00\00\00.")
+        (func $spin (export "run")
+            (drop (call $write (i32.const 1) (i32.const 0) (i32.const 1) (i32.const 16)))
+            (loop $l (br $l))))"#;
 
     #[test]
     fn a_stop_ends_a_loop_and_not_the_run_after_it() {
-        let mut runtime = runtime();
+        let output = MemoryOutputPipe::new(1);
+        let wasi = WasiCtxBuilder::new().stdout(output.clone()).build_p1();
+        let mut runtime = Wasmtime::new(wasi, Options::default()).unwrap();
+        runtime.start();
         let engine = runtime.store.engine().clone();
         let stop = thread::spawn(move || {
-            thread::sleep(Duration::from_millis(50));
+            while output.contents().is_empty() {
+                thread::sleep(Duration::from_millis(1));
+            }
             engine.increment_epoch();
         });
         let trap = trap(run(&mut runtime, LOOP));

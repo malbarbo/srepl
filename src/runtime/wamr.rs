@@ -1073,8 +1073,9 @@ unsafe extern "C" {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Read;
+    use std::os::fd::OwnedFd;
     use std::thread;
-    use std::time::Duration;
 
     fn options() -> Options {
         Options::inherit_stdio().unwrap()
@@ -1104,28 +1105,37 @@ mod tests {
 
     const EMPTY: &str = r#"(module (func (export "run")))"#;
 
-    /// Asks at each turn.
+    /// Writes a byte, and then asks at each turn.
     const LOOP: &str = r#"(module $forever
+        (import "wasi_snapshot_preview1" "fd_write"
+            (func $write (param i32 i32 i32 i32) (result i32)))
         (import "env" "check_interrupt" (func $check (result i32)))
+        (memory (export "memory") 1)
+        (data (i32.const 0) "\08\00\00\00\01\00\00\00.")
         (func $spin (export "run")
+            (drop (call $write (i32.const 1) (i32.const 0) (i32.const 1) (i32.const 16)))
             (loop $l (if (call $check) (then unreachable)) (br $l))))"#;
 
-    /// Runs `wat`, which has one import, with a Stop that comes after it starts.
-    fn stopped(runtime: &mut Wamr, wat: &str) -> Trap {
+    /// Runs `wat`, a form of [`LOOP`], with a Stop that comes after its byte.
+    fn stopped(wat: &str) -> (Wamr, Trap) {
+        let (mut reader, writer) = io::pipe().unwrap();
+        let mut runtime = with(Options {
+            stdout: File::from(OwnedFd::from(writer)),
+            ..options()
+        });
         let flag = runtime.stop.clone();
         let stop = thread::spawn(move || {
-            thread::sleep(Duration::from_millis(50));
+            reader.read_exact(&mut [0]).unwrap();
             flag.store(true, Ordering::Relaxed);
         });
-        let trap = trap(run(runtime, 1, wat));
+        let trap = trap(run(&mut runtime, 2, wat));
         stop.join().unwrap();
-        trap
+        (runtime, trap)
     }
 
     #[test]
     fn a_stop_ends_a_loop_and_not_the_run_after_it() {
-        let mut runtime = with(options());
-        let trap = stopped(&mut runtime, LOOP);
+        let (mut runtime, trap) = stopped(LOOP);
         assert_eq!(trap.kind, TrapKind::Interrupt);
         assert_eq!(trap.frames.len(), 1);
         assert_eq!(trap.frames[0].module.as_deref(), Some("forever"));
@@ -1136,10 +1146,9 @@ mod tests {
 
     #[test]
     fn a_stop_ends_a_start_function() {
-        let mut runtime = with(options());
         let wat = LOOP.replace("(export \"run\")", "");
         let wat = wat.replace("(func $spin", "(start $spin) (func $spin");
-        let trap = stopped(&mut runtime, &wat);
+        let (_, trap) = stopped(&wat);
         assert_eq!(trap.kind, TrapKind::Interrupt);
         assert_eq!(trap.frames[0].func.as_deref(), Some("spin"));
     }
