@@ -63,11 +63,11 @@
     "wamr": {
       "flake": false,
       "locked": {
-        "lastModified": 1798350756,
-        "narHash": "sha256-6APrv0oDKhv/EMstitp52J9My6ses6ztvuVRK/aQOig=",
+        "lastModified": 1798384780,
+        "narHash": "sha256-dmPqJqdFHQTV69pXEm/UJYjRP7TtaeZWSz6pFrloxT0=",
         "ref": "refs/heads/main",
-        "rev": "78674ac13d87fb2b8a3b6a3827dd0dc86938b8e9",
-        "revCount": 3545,
+        "rev": "3ba562b24c3abf0719f00c9968d358e5d6abbbc7",
+        "revCount": 3557,
         "type": "git",
         "url": "ssh://git@github.com/malbarbo/wamr-work"
       },
