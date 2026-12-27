@@ -99,7 +99,16 @@ impl Wasmtime {
             .unwrap_or_default();
         let (kind, message) = match error.downcast_ref::<wasmtime::Trap>() {
             Some(trap) => (kind(*trap), trap.to_string()),
-            None => (TrapKind::Other, error.root_cause().to_string()),
+            None => {
+                let kind = if error.is::<ThrownException>() {
+                    TrapKind::UncaughtException
+                } else if error.is::<GcHeapOutOfMemory<()>>() {
+                    TrapKind::FullHeap
+                } else {
+                    TrapKind::Other
+                };
+                (kind, error.root_cause().to_string())
+            }
         };
         Why::Trap(Trap {
             kind,
@@ -138,12 +147,9 @@ impl Runtime for Wasmtime {
                 Import::Host => self
                     .host
                     .get_by_import(&mut self.store, &declared)
-                    .ok_or_else(|| {
-                        Why::Broken(format!(
-                            "the host has no `{}.{}`",
-                            declared.module(),
-                            declared.name()
-                        ))
+                    .ok_or_else(|| Why::NoImport {
+                        module: declared.module().to_string(),
+                        name: declared.name().to_string(),
                     })?,
             });
         }
@@ -241,6 +247,7 @@ fn frames(backtrace: &WasmBacktrace) -> Vec<Frame> {
         .map(|f| Frame {
             module: f.module().name().map(str::to_string),
             func: f.func_name().map(str::to_string),
+            index: Some(f.func_index()),
             offset: f.module_offset(),
         })
         .collect()
@@ -258,6 +265,7 @@ fn kind(trap: wasmtime::Trap) -> TrapKind {
         T::IndirectCallToNull => TrapKind::IndirectCallToNull,
         T::TableOutOfBounds => TrapKind::TableOutOfBounds,
         T::UnreachableCodeReached => TrapKind::Unreachable,
+        T::AllocationTooLarge => TrapKind::FullHeap,
         _ => TrapKind::Other,
     }
 }
@@ -372,7 +380,7 @@ mod tests {
                     (global (ref $big) (array.new_default $big (i32.const {length}))))"#
             );
             let trap = trap(instantiate(&mut runtime(), &wat));
-            assert_eq!(trap.kind, TrapKind::Other, "{length}");
+            assert_eq!(trap.kind, TrapKind::FullHeap, "{length}");
         }
     }
 
@@ -380,7 +388,10 @@ mod tests {
     fn an_exception_that_nothing_caught_does_not_stay_in_the_store() {
         let mut runtime = runtime();
         let wat = r#"(module (tag $e) (func (export "run") (throw $e)))"#;
-        assert_eq!(trap(run(&mut runtime, wat)).kind, TrapKind::Other);
+        assert_eq!(
+            trap(run(&mut runtime, wat)).kind,
+            TrapKind::UncaughtException
+        );
         assert!(!runtime.store.has_pending_exception());
     }
 

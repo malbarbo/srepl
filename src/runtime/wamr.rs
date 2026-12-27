@@ -284,16 +284,13 @@ impl Wamr {
             .iter()
             .filter_map(|call| {
                 let module = modules.get(&call.module)?;
-                // One of the host.
-                if call.func < module.imported_funcs {
-                    return None;
-                }
                 let names = names
                     .entry(call.module)
                     .or_insert_with(|| Names::read(&module.names));
                 Some(Frame {
                     module: names.module.clone(),
                     func: names.funcs.get(&call.func).cloned(),
+                    index: Some(call.func),
                     // The interpreter runs a code of its own.
                     offset: None,
                 })
@@ -584,10 +581,10 @@ fn host_has(imports: &[Linked]) -> Result<(), Why> {
                 _ => false,
             };
         if !has {
-            return Err(Why::Broken(format!(
-                "the host has no `{}.{}`",
-                import.module, import.name
-            )));
+            return Err(Why::NoImport {
+                module: import.module.clone(),
+                name: import.name.clone(),
+            });
         }
     }
     Ok(())
@@ -625,8 +622,6 @@ struct LoadedModule {
     _bytes: Vec<u8>,
     /// The contents of the name section, or nothing.
     names: Vec<u8>,
-    /// How many functions it imports, which have the first indices.
-    imported_funcs: u32,
 }
 
 impl LoadedModule {
@@ -653,7 +648,6 @@ impl LoadedModule {
         if module.is_null() {
             return Err(failed(&error));
         }
-        let funcs = relinked.imports.iter().filter(|i| i.kind == Kind::Func);
         let name = CString::new(name).expect("a name with no 0");
         // SAFETY: the module is loaded, and WAMR copies the name.
         if !unsafe {
@@ -668,7 +662,6 @@ impl LoadedModule {
             instance: None,
             _bytes: bytes,
             names: relinked.names,
-            imported_funcs: funcs.count() as u32,
         };
         Ok((loaded, relinked.imports))
     }
@@ -815,17 +808,10 @@ impl Failure {
             | "allocate linear memory failed"
             | "failed to allocate bitmaps"
             | "too many linked functions" => Failure::NoMemory(text.to_string()),
-            _ if kind(text) != TrapKind::Other || is_full_heap(text) => {
-                Failure::Ran(text.to_string())
-            }
+            _ if kind(text) != TrapKind::Other => Failure::Ran(text.to_string()),
             _ => Failure::NotLinked(error.to_string()),
         }
     }
-}
-
-/// Such as "create struct object failed".
-fn is_full_heap(exception: &str) -> bool {
-    exception.starts_with("create ") && exception.ends_with(" object failed")
 }
 
 /// What stopped the code, of which WAMR says only a text.
@@ -839,6 +825,12 @@ fn kind(exception: &str) -> TrapKind {
         "uninitialized element" => TrapKind::IndirectCallToNull,
         "undefined element" | "out of bounds table access" => TrapKind::TableOutOfBounds,
         "unreachable" => TrapKind::Unreachable,
+        UNCAUGHT => TrapKind::UncaughtException,
+        "out of memory" | "allocate memory failed" => TrapKind::FullHeap,
+        // Such as "create struct object failed".
+        _ if exception.starts_with("create ") && exception.ends_with(" failed") => {
+            TrapKind::FullHeap
+        }
         _ => TrapKind::Other,
     }
 }
@@ -1316,7 +1308,7 @@ mod tests {
             let mut runtime = with(options());
             let wat = format!("(module (type $big (array i64)) {code})");
             let trap = trap(run(&mut runtime, 0, &wat));
-            assert_eq!(trap.kind, TrapKind::Other);
+            assert_eq!(trap.kind, TrapKind::FullHeap);
             assert_eq!(trap.message, "create array object failed");
             assert_eq!(run(&mut runtime, 0, EMPTY), Ok(()));
         }
@@ -1613,6 +1605,31 @@ mod tests {
         let checks = cell(checks, &[Some(&second[0])], &["run"]);
         for run in [&warms[0], &first[3], &checks[0]] {
             assert_eq!(runtime.call(run), Ok(()));
+        }
+    }
+
+    #[test]
+    fn a_trap_in_a_function_of_the_host_has_its_frame() {
+        let wat = r#"(module (import "env" "check_interrupt" (func (result i32)))
+            (import "env" "wasm_try" (func $try (param funcref anyref) (result i32)))
+            (func (export "run") (drop (call $try (ref.null func) (ref.null any)))))"#;
+        let trap = trap(run(&mut with(options()), 2, wat));
+        let indices: Vec<_> = trap.frames.iter().map(|f| f.index).collect();
+        assert_eq!(indices, [Some(1), Some(2)]);
+    }
+
+    #[test]
+    fn what_wamr_says_of_a_full_heap_is_known() {
+        for exception in [
+            "allocate memory failed",
+            "create array object failed",
+            "create exception object failed",
+            "create externref object failed",
+            "create rtt type failed",
+            "create struct object failed",
+            "out of memory",
+        ] {
+            assert_eq!(kind(exception), TrapKind::FullHeap, "{exception}");
         }
     }
 }

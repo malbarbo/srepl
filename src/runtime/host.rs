@@ -186,6 +186,7 @@ fn frames() -> Vec<Frame> {
             Frame {
                 module: None,
                 func: (!name.is_empty()).then(|| name.to_string()),
+                index: None,
                 offset: usize::from_str_radix(offset, 16).ok(),
             }
         })

@@ -66,6 +66,14 @@ pub enum Why {
     /// A module that does not compile or link, which is a bug of the
     /// compiler. The text says what is wrong, with the name of the import.
     Broken(String),
+    /// An import that the host was asked for and does not have. A browser says
+    /// it as [`Why::Broken`]. Nothing of the module ran.
+    NoImport {
+        /// The module of the import.
+        module: String,
+        /// Its name.
+        name: String,
+    },
     /// A runtime that reached a limit of its own and takes no more modules,
     /// whatever they are. Nothing of the module ran. The text says which limit.
     Full(String),
@@ -77,6 +85,7 @@ impl fmt::Display for Why {
             Why::Exit(code) => write!(f, "exit with code {code}"),
             Why::Trap(trap) => f.write_str(&trap.message),
             Why::Broken(message) => f.write_str(message),
+            Why::NoImport { module, name } => write!(f, "the host has no `{module}.{name}`"),
             Why::Full(limit) => write!(f, "the runtime takes no more modules: {limit}"),
         }
     }
@@ -94,8 +103,8 @@ pub struct Trap {
     /// The calls that were running, innermost first. In a browser, the calls of
     /// the engine that ran the cell come after those of the cell, and the
     /// browser can leave out the last ones. WAMR leaves out those after the
-    /// first 1,024, and has none for an exception that nothing caught or for a
-    /// stop of `Wamr::stopper`.
+    /// first 1,024. It has those of the functions of the host too, and none for
+    /// an exception that nothing caught or for a stop of `Wamr::stopper`.
     pub frames: Vec<Frame>,
 }
 
@@ -120,8 +129,13 @@ pub enum TrapKind {
     TableOutOfBounds,
     /// The instruction `unreachable`.
     Unreachable,
-    /// Anything else, such as an exception that nothing caught. The message
-    /// says it.
+    /// An object that does not fit in the heap of the collector. In a browser
+    /// it is [`TrapKind::Other`].
+    FullHeap,
+    /// An exception that nothing caught. In a browser it is
+    /// [`TrapKind::Other`].
+    UncaughtException,
+    /// Anything else, which the message says.
     Other,
 }
 
@@ -133,6 +147,8 @@ pub struct Frame {
     pub module: Option<String>,
     /// The name of the function, from the name section.
     pub func: Option<String>,
+    /// The index of the function in the module. A browser does not say it.
+    pub index: Option<u32>,
     /// The offset of the code in the bytes of the module. WAMR does not say it.
     pub offset: Option<usize>,
 }

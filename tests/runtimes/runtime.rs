@@ -147,9 +147,9 @@ fn what_stops_a_start_function_is_not_a_broken_module<E: Tested>() {
     };
     assert_eq!(start("(call $exit (i32.const 7))"), Err(Why::Exit(7)));
     assert_eq!(trap(start("unreachable")).kind, TrapKind::Unreachable);
-    assert_eq!(trap(start("(throw $e)")).kind, TrapKind::Other);
+    assert_eq!(trap(start("(throw $e)")).kind, TrapKind::UncaughtException);
     let too_large = "(drop (array.new_default $big (i32.const 0x7fffffff)))";
-    assert_eq!(trap(start(too_large)).kind, TrapKind::Other);
+    assert_eq!(trap(start(too_large)).kind, TrapKind::FullHeap);
 }
 
 fn a_trap_says_its_kind<E: Tested>() {
@@ -178,7 +178,7 @@ fn a_trap_says_its_kind<E: Tested>() {
         ),
         ("(call_indirect (i32.const 9))", TrapKind::TableOutOfBounds),
         ("(drop (ref.as_non_null (ref.null any)))", TrapKind::Other),
-        ("(throw $e)", TrapKind::Other),
+        ("(throw $e)", TrapKind::UncaughtException),
     ] {
         let wat = format!(
             r#"(module (memory 1) (table 2 funcref) (elem (i32.const 0) $f) (tag $e)
@@ -220,15 +220,17 @@ fn wasm_try_stops_at_nothing_else<E: Tested>() {
         trap(try_::<E>("unreachable", 1)).kind,
         TrapKind::Unreachable
     );
-    assert_eq!(trap(try_::<E>("(throw $e)", 1)).kind, TrapKind::Other);
+    assert_eq!(
+        trap(try_::<E>("(throw $e)", 1)).kind,
+        TrapKind::UncaughtException
+    );
 }
 
 fn an_import_that_the_host_lacks_is_named<E: Tested>() {
     let wat = r#"(module (import "env" "nothing" (func)))"#;
-    assert_eq!(
-        broken(instantiate(&mut runtime::<E>(), wat)),
-        "the host has no `env.nothing`"
-    );
+    let why = instantiate(&mut runtime::<E>(), wat).map(drop).unwrap_err();
+    assert_eq!(why.to_string(), "the host has no `env.nothing`");
+    assert!(matches!(why, Why::NoImport { .. }), "{why:?}");
 }
 
 fn an_import_of_another_type_is_named<E: Tested>() {
@@ -524,8 +526,21 @@ fn a_trap_inside_wasm_try_has_all_its_frames<E: Tested>() {
             (drop (call $try (ref.func $f) (ref.null any)))))"#;
     let trap = trap(run(&mut runtime::<E>(), wat));
     assert_eq!(trap.kind, TrapKind::Unreachable);
-    let names: Vec<_> = trap.frames.iter().map(|f| f.func.as_deref()).collect();
-    assert_eq!(names, [Some("deep"), Some("f"), Some("run")]);
+    let mut frames: Vec<_> = trap
+        .frames
+        .iter()
+        .map(|f| (f.func.as_deref(), f.index))
+        .collect();
+    // WAMR has the functions of the host too.
+    frames.retain(|frame| *frame != (Some("try"), Some(0)));
+    assert_eq!(
+        frames,
+        [
+            (Some("deep"), Some(2)),
+            (Some("f"), Some(3)),
+            (Some("run"), Some(4))
+        ]
+    );
 }
 
 fn wasm_try_takes_one_type_of_function<E: Tested>() {

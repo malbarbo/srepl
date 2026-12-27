@@ -71,8 +71,8 @@ fn broken(ended: Ended) -> String {
     match ended {
         Ended::Stopped {
             ran: 0,
-            why: Why::Broken(message),
-        } => message,
+            why: why @ (Why::Broken(_) | Why::NoImport { .. }),
+        } => why.to_string(),
         other => panic!("not broken: {other:?}"),
     }
 }
