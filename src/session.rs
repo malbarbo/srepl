@@ -10,8 +10,8 @@
 //!   it, never in the start function. In a browser, a start function can not
 //!   use WASI on the memory that its module exports.
 //! - An import of the module `repl` is a name that an earlier cell published.
-//!   Every other import is the host's: WASI, `env.check_interrupt` and
-//!   `env.wasm_try`. A cell imports each name once.
+//!   Every other import is the host's: WASI, `env.check_interrupt`,
+//!   `env.wasm_try`, and what the language gives to its runtime. A cell imports each name once.
 //! - A value that `run` computes goes into a mutable global that starts null,
 //!   or zero for a number. A cell that imports a mutable global declares it
 //!   with the exact type of the export.
@@ -29,7 +29,9 @@
 //!
 //! The cells of a session share one linear memory, which is a name like any
 //! other: the first cell that needs it publishes it, and a cell that calls
-//! WASI also exports it as `memory`.
+//! WASI also exports it as `memory`. A language that never runs in a browser can
+//! give each cell a memory of its own, exported as `memory`. A browser takes few
+//! memories.
 //!
 //! [`Trap`]: crate::runtime::Trap
 
@@ -92,6 +94,11 @@ impl<R: Runtime> Session<R> {
             runtime,
             names: HashMap::new(),
         }
+    }
+
+    /// The runtime, for what it has of its own, such as a state of the language.
+    pub fn runtime_mut(&mut self) -> &mut R {
+        &mut self.runtime
     }
 
     /// Runs the cells in order, up to the first that does not return.
@@ -255,6 +262,40 @@ mod tests {
         use crate::runtime::wamr::{Options, Wamr};
         let runtime = Wamr::new(Options::inherit_stdio().unwrap()).unwrap();
         a_stop_between_two_cells_stops_the_second(runtime, Wamr::stop);
+    }
+
+    #[cfg(feature = "wamr")]
+    #[test]
+    fn the_language_gives_functions_to_cells_with_a_memory_each() {
+        use crate::runtime::wamr::{HostFunction, Options, Wamr};
+        let write = |memory: &mut [u8], output: &mut Vec<u8>, (start, size): (i32, i32)| {
+            output.extend(&memory[start as usize..][..size as usize]);
+            Ok(())
+        };
+        let write = HostFunction::new("lang", "write", write);
+        let runtime = Wamr::with_host(Vec::new(), Options::default(), vec![write], |_, _| Ok(()));
+        let mut session = Session::new(runtime.unwrap());
+        // The second writes from its memory, and from that of the first through
+        // a function.
+        let cell = |text: &str, publishes: &str, more: &str| Cell {
+            wasm: wat::parse_str(format!(
+                r#"(module (import "lang" "write" (func $write (param i32 i32))) {more}
+                    (memory (export "memory") 1) (data (i32.const 0) "{text}")
+                    (func $own (export "own") (call $write (i32.const 0) (i32.const 3)))
+                    (func (export "run") (call $own) (call $also)))"#
+            ))
+            .unwrap(),
+            publishes: vec![Published {
+                name: publishes.to_string(),
+                export: "own".to_string(),
+            }],
+        };
+        let first = cell("one", "first", "(func $also)");
+        let second = cell("two", "second", r#"(import "repl" "first" (func $also))"#);
+        for cells in [vec![first], vec![second]] {
+            assert!(matches!(session.run(&cells), Ended::Returned(_)));
+        }
+        assert_eq!(*session.runtime_mut().state_mut(), b"onetwoone");
     }
 
     /// Takes long to instantiate a cell, and a little to call it.
