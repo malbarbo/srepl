@@ -65,31 +65,18 @@ many: 400 sessions, 3,393 cells.
 
 ## Changes to WAMR
 
-They go into the fork, under its own rules, and first of all, since nothing
-here works without the first.
+They go into the fork, by its plan `plans/005-link-to-an-instance.md`, and first
+of all, since nothing here works without them:
 
-1. **Equal types of linked modules are one type at run time.** Each `WASMType`
-   gets a pointer to the first equal type of the modules that are linked, and
-   `wasm_obj_is_instance_of_type`, by which every `ref.test` and `ref.cast`
-   goes, compares these pointers. A type of a module alone points to itself.
-   The types are in a table that belongs to the GC heap and goes with it. Its key
-   is a new hash of the whole rec group, since the one of the loader has the
-   addresses of the types of one module. A module enters the table when it is
-   about to be instantiated, and a module already in the table of another heap is
-   refused.
-2. **The finding R006** of `plans/review-findings.md` there: in a rec group,
-   whether a type is final passes from one type to the next, so two different
-   groups are taken as equal, and a cast between cells answers 1 where it has to
-   answer 0.
-3. **A public way to link to an instance**,
-   `wasm_runtime_instantiation_args_set_linked_inst`, with these rules: the host
-   frees each instance that it made, and nobody else does; an instance that fails
-   after it could write to another stays in the list of the heap until the heap
-   goes; and all of them share the WASI state of the first ("Decisions for the
-   user"). With it, a function that unregisters and frees a module, as
-   `wasm_runtime_unload` does nothing in a build with several modules.
+1. Equal types of all the modules have one number, which casts compare.
+2. A public way to link a new instance to one that ran, and to unload a module.
+   All the linked instances live until the first goes, also one that failed, and
+   they share its WASI context ("Decisions for the user").
 
-Not part of this plan, and for `PENDING.md`: the tail call between instances,
+That plan waits for two groups of the plan 004 of the fork, which fix the
+defects R006 and R051 and change the same lines.
+
+Not part of either plan, and for `PENDING.md`: the tail call between instances,
 and a function imported under a supertype, which loses its own type, so that a
 cast to it in a third cell fails.
 
@@ -118,9 +105,9 @@ environment and the directories of WASI.
   that WAMR did not link, by `wasm_runtime_get_import_type`, has another type.
   The messages have the names of the cell, not the new ones.
 - **Instances.** The first is an empty module, which owns the GC heap and the
-  WASI state. The runtime frees the instances from the last to the first, and
-  then the modules and their bytes, when it goes. A module that was refused
-  before the instantiation is freed at once, and one that failed in it is not.
+  WASI state. When the runtime goes, it frees the first, and with it all the
+  others, and then the modules and their bytes. A module that was refused before
+  the instantiation is freed at once, and one that failed in it is not.
 - **Stacks.** An instance is made with a stack of 64 KiB, which a start function
   also gets, and the 64 MiB are only of the `exec_env` that calls `run`. With
   64 MiB for each, 300 cells that call one another took 20 GB of address space.
@@ -200,7 +187,7 @@ an enum: that engine, or a flag. It still stops only the last runtime that asked
 - **WASI in Rust**, as sgleam has. The one of WAMR is complete, and a language
   other than the toy uses more of it than `fd_write`.
 - **The linking in a C file of srepl**, with the internal headers of WAMR. It
-  would avoid part of the third change, and break with any change of those headers.
+  would avoid part of the second change, and break with any change of those headers.
 
 ## Checks
 
@@ -234,7 +221,7 @@ an enum: that engine, or a flag. It still stops only the last runtime that asked
 
 ## Steps
 
-1. The changes to WAMR, by a plan there, with tests, and the push to `wamr-work`.
+1. The plan 005 of WAMR, and the push to `wamr-work`.
 2. The flake, `build.rs` and a module that loads and runs in a test.
 3. `relink.rs`, instances, `Why` and frames, with the tests of the trait.
 4. `env.check_interrupt`, Ctrl-C and `env.wasm_try`.
@@ -243,9 +230,10 @@ an enum: that engine, or a flag. It still stops only the last runtime that asked
 
 ## Decisions for the user
 
-1. Whether step 1 may change the fork of WAMR, where another session works.
+1. Whether step 1 may change the fork of WAMR. The user agreed on 2026-12-26 to a
+   plan there, and approves that plan before its work starts.
 2. How the cells share WASI. Proposed: the linked instances share the state of
-   the first, in change 3. The others are WASI in Rust, with only the functions
+   the first. The others are WASI in Rust, with only the functions
    that a language asks for, or a state for each cell, as a limit in the
    contract: `fd_write` to the stdout works, and a file opened by a cell is
    unknown to the others.
