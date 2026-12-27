@@ -16,13 +16,14 @@ set(WAMR_BUILD_EXTENDED_CONST_EXPR 1)
 # Links a cell to the ones before it.
 set(WAMR_BUILD_MULTI_MODULE 1)
 set(WAMR_BUILD_LIBC_WASI 1)
+# Only with it does a loop see a stop of another thread.
+set(WAMR_BUILD_THREAD_MGR 1)
 # The frames of a trap.
 set(WAMR_BUILD_DUMP_CALL_STACK 1)
 set(WAMR_BUILD_COPY_CALL_STACK 1)
 
 set(WAMR_BUILD_AOT 0)
 set(WAMR_BUILD_SIMD 0)
-set(WAMR_BUILD_THREAD_MGR 0)
 set(WAMR_BUILD_LIBC_BUILTIN 0)
 # Both take signals that belong to the program that uses srepl.
 set(WAMR_DISABLE_HW_BOUND_CHECK 1)
@@ -34,13 +35,20 @@ add_library(wamr STATIC ${WAMR_RUNTIME_LIB_SOURCE})
 # and take more than the 3 KiB that WAMR leaves.
 target_compile_definitions(wamr PRIVATE WASM_STACK_GUARD_SIZE=65536)
 
-# The interpreter calls wasm_interp_create_call_stack when a call fails and its
-# frames are still there. Here that call goes to a function of
-# src/runtime/wamr.rs, which keeps the frames, and WAMR prints nothing.
-set(INTERPRETER
-    ${WAMR_ROOT_DIR}/core/iwasm/interpreter/wasm_interp_fast.c)
-if(NOT EXISTS ${INTERPRETER})
-  message(FATAL_ERROR "${INTERPRETER} does not exist")
-endif()
-set_source_files_properties(${INTERPRETER} PROPERTIES COMPILE_DEFINITIONS
+# WAMR calls wasm_interp_create_call_stack when a call fails and its frames are
+# still there. Here that call goes to a function of src/runtime/wamr.rs, which
+# keeps the frames, and WAMR prints nothing. thread_manager.c makes the call on
+# the thread that stops the code, where the frames can not be read.
+set(WAMR_IWASM ${WAMR_ROOT_DIR}/core/iwasm)
+foreach(source interpreter/wasm_interp_fast.c
+               libraries/thread-mgr/thread_manager.c)
+  if(NOT EXISTS ${WAMR_IWASM}/${source})
+    message(FATAL_ERROR "${WAMR_IWASM}/${source} does not exist")
+  endif()
+endforeach()
+set_source_files_properties(${WAMR_IWASM}/interpreter/wasm_interp_fast.c
+  PROPERTIES COMPILE_DEFINITIONS
   wasm_interp_create_call_stack=srepl_wamr_record_calls)
+set_source_files_properties(${WAMR_IWASM}/libraries/thread-mgr/thread_manager.c
+  PROPERTIES COMPILE_DEFINITIONS
+  wasm_interp_create_call_stack=srepl_wamr_record_nothing)

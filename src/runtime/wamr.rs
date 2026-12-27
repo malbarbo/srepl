@@ -4,8 +4,9 @@
 //! `wamr/CMakeLists.txt` says how WAMR is built, and its `wasm_export.h` and
 //! `gc_export.h` describe the functions called here.
 //!
-//! Only the `env.check_interrupt` of a cell sees a Stop, so a loop that does not
-//! ask never ends.
+//! Only the `env.check_interrupt` of a cell sees the Ctrl-C of
+//! [`Wamr::stop_on_ctrl_c`]. [`Wamr::stopper`] also ends a loop that does not
+//! ask.
 #![expect(unsafe_code, reason = "the functions of WAMR are C functions")]
 
 mod relink;
@@ -18,9 +19,9 @@ use std::fs::File;
 use std::io;
 use std::os::fd::{AsFd, AsRawFd};
 use std::path::PathBuf;
-use std::ptr::null_mut;
+use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use wasmparser::{BinaryReader, Name, NameSectionReader};
 
@@ -98,6 +99,8 @@ pub struct Wamr {
     max_wasm_stack: u32,
     /// A Stop that the cells did not see yet.
     stop: Arc<AtomicBool>,
+    /// The call that a [`Wamr::stopper`] ends.
+    running: Arc<Running>,
     /// The cells use their descriptors.
     _stdio: [File; 3],
 }
@@ -128,6 +131,7 @@ impl Wamr {
             session: SESSIONS.fetch_add(1, Ordering::Relaxed),
             max_wasm_stack: options.max_wasm_stack,
             stop: Arc::new(AtomicBool::new(false)),
+            running: Arc::default(),
             _stdio: [options.stdin, options.stdout, options.stderr],
         };
         let texts = |texts: Vec<String>| -> Result<Vec<CString>, StartError> {
@@ -198,6 +202,20 @@ impl Wamr {
         ctrl_c::interrupts(ctrl_c::Target::Flag(self.stop.clone()));
     }
 
+    /// A function that stops the code of this runtime, from any thread: that of
+    /// a call, also in a loop that does not call `env.check_interrupt`, and what
+    /// would run until the next [`Runtime::start`]. A cell can catch an
+    /// exception at the moment that a stop comes, so call it again until the
+    /// code ends. A start function ends only if it asks, and a function of the
+    /// host returns first.
+    pub fn stopper(&self) -> impl Fn() + Send + Sync + 'static {
+        let (stop, running) = (self.stop.clone(), self.running.clone());
+        move || {
+            stop.store(true, Ordering::Relaxed);
+            running.strike();
+        }
+    }
+
     /// What a Ctrl-C does.
     #[cfg(test)]
     pub(crate) fn stop(&self) {
@@ -221,6 +239,7 @@ impl Wamr {
     fn running<T>(&self, f: impl FnOnce() -> T) -> (T, State) {
         STATE.set(Some(State {
             stop: self.stop.clone(),
+            running: self.running.clone(),
             interrupted: false,
             exit: None,
             calls: Vec::new(),
@@ -236,11 +255,7 @@ impl Wamr {
         if !self.stop.load(Ordering::Relaxed) {
             return Ok(());
         }
-        Err(Why::Trap(Trap {
-            kind: TrapKind::Interrupt,
-            message: "interrupt".to_string(),
-            frames: Vec::new(),
-        }))
+        Err(interrupt())
     }
 
     /// How the code that `exception` stopped ended.
@@ -389,24 +404,87 @@ impl Runtime for Wamr {
         }
         self.stopped_before()?;
         let env = Env::new(instance, self.max_wasm_stack)?;
+        self.running.begin(&env);
         // SAFETY: the function is of the instance of `env`, and takes and gives
         // nothing.
         let (returned, state) =
             self.running(|| unsafe { wasm_runtime_call_wasm(env.0, function, 0, null_mut()) });
-        if returned {
-            return Ok(());
-        }
-        let exception = exception(instance).unwrap_or_else(|| "unknown exception".to_string());
+        // Before `env` goes.
+        let struck = self.running.end();
+        let exception = exception(instance);
         // Or the next call into this instance ends with it.
         // SAFETY: the instance is alive.
         unsafe { wasm_runtime_clear_exception(instance) };
+        // The code that a stop ended can return as if it had not failed.
+        if struck && state.exit.is_none() {
+            return Err(interrupt());
+        }
+        if returned {
+            return Ok(());
+        }
+        let exception = exception.unwrap_or_else(|| "unknown exception".to_string());
         Err(self.stopped(exception, state))
     }
 }
 
+/// The end of code that a Stop did not let finish.
+fn interrupt() -> Why {
+    Why::Trap(Trap {
+        kind: TrapKind::Interrupt,
+        message: "interrupt".to_string(),
+        frames: Vec::new(),
+    })
+}
+
+/// The call that runs, for the thread that stops it. The thread of the cells
+/// takes the lock only before and after a call, and never in a function that the
+/// call calls, since the stop waits for locks of WAMR with this one taken.
+#[derive(Default)]
+struct Running {
+    env: Mutex<Option<RunningEnv>>,
+    /// A stop came to this call.
+    struck: AtomicBool,
+}
+
+/// The `ExecEnv` of a call.
+struct RunningEnv(*mut ExecEnv);
+
+// SAFETY: another thread only gives it to `wasm_cluster_set_exception`, which
+// takes the locks of WAMR for that.
+unsafe impl Send for RunningEnv {}
+
+impl Running {
+    fn begin(&self, env: &Env) {
+        self.struck.store(false, Ordering::Relaxed);
+        *self.env.lock().unwrap_or_else(PoisonError::into_inner) = Some(RunningEnv(env.0));
+    }
+
+    /// Ends what [`Running::begin`] began, and says if a stop came.
+    fn end(&self) -> bool {
+        *self.env.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        self.struck.load(Ordering::Relaxed)
+    }
+
+    /// Stops the call, if there is one.
+    fn strike(&self) {
+        let env = self.env.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(env) = &*env {
+            // First, as `env.wasm_try` looks at it after it clears an exception.
+            self.struck.store(true, Ordering::SeqCst);
+            // SAFETY: the `ExecEnv` is alive until `end`, which waits for the
+            // lock.
+            unsafe { wasm_cluster_set_exception(env.0, STRUCK.as_ptr()) };
+        }
+    }
+}
+
+/// The exception of a stop.
+const STRUCK: &CStr = c"stopped";
+
 /// What the functions of the host know of the code that runs.
 struct State {
     stop: Arc<AtomicBool>,
+    running: Arc<Running>,
     /// A cell was told of a Stop.
     interrupted: bool,
     /// The code that a cell gave to `proc_exit`.
@@ -838,7 +916,15 @@ extern "C" fn wasm_try(env: *mut ExecEnv, f: *mut c_void, x: *mut c_void) -> i32
         }
         let exception = exception(instance).unwrap_or_default();
         if kind(&exception) == TrapKind::StackOverflow {
-            wasm_runtime_clear_exception(instance);
+            // By the `ExecEnv`. `wasm_runtime_clear_exception` looks for one of
+            // the instance, and can find the one that WAMR keeps for the calls
+            // from other instances. This one would then end at its next jump.
+            wasm_cluster_set_exception(env, null());
+            if with_state(|state| state.running.struck.load(Ordering::SeqCst)) {
+                // The stop came with the overflow, and was cleared too.
+                wasm_cluster_set_exception(env, STRUCK.as_ptr());
+                return 0;
+            }
             return 1;
         }
         // The cell can still catch an exception that it threw.
@@ -881,6 +967,14 @@ extern "C" fn srepl_wamr_record_calls(env: *mut ExecEnv) -> bool {
                 .collect();
         }
     });
+    false
+}
+
+/// `thread_manager.c` calls this function when it sets an exception, also on the
+/// thread of a [`Wamr::stopper`], where the frames change while it would read
+/// them. The interpreter has what [`srepl_wamr_record_calls`] records.
+#[unsafe(no_mangle)]
+extern "C" fn srepl_wamr_record_nothing(_: *mut ExecEnv) -> bool {
     false
 }
 
@@ -1057,6 +1151,10 @@ unsafe extern "C" {
 
     fn wasm_runtime_set_exception(instance: *mut Instance, exception: *const c_char);
     fn wasm_runtime_clear_exception(instance: *mut Instance);
+    /// Not in `wasm_export.h`, whose `wasm_runtime_terminate` looks for the
+    /// `ExecEnv` by the instance, and a call to another cell changes that of an
+    /// `ExecEnv`. With no exception it clears the one there is.
+    fn wasm_cluster_set_exception(env: *mut ExecEnv, exception: *const c_char);
     /// Not in `wasm_export.h`, whose `wasm_runtime_get_exception` gives a
     /// pointer into the instance.
     fn wasm_runtime_copy_exception(instance: *mut Instance, exception: *mut c_char) -> bool;
@@ -1077,6 +1175,7 @@ mod tests {
     use std::io::Read;
     use std::os::fd::OwnedFd;
     use std::thread;
+    use std::time::Duration;
 
     fn options() -> Options {
         Options::inherit_stdio().unwrap()
@@ -1384,6 +1483,136 @@ mod tests {
             "too many linked functions",
         ] {
             assert_eq!(of(text), Failure::NoMemory(text.to_string()));
+        }
+    }
+
+    /// Calls `run` of `wat`, whose imports are `imports`, with a thread that
+    /// stops the code until it ends.
+    fn struck(runtime: &mut Wamr, wat: &str, imports: &[Import<'_, Export>]) -> Trap {
+        let wasm = wat::parse_str(wat).unwrap();
+        let cell = runtime.instantiate(&wasm, imports).unwrap();
+        let run = runtime.export(&cell, "run").unwrap();
+        let stop = runtime.stopper();
+        let ended = Arc::new(AtomicBool::new(false));
+        let thread = thread::spawn({
+            let ended = ended.clone();
+            move || {
+                // The code runs by then, or does not start at all.
+                thread::sleep(Duration::from_millis(5));
+                while !ended.load(Ordering::Relaxed) {
+                    stop();
+                    thread::sleep(Duration::from_millis(1));
+                }
+            }
+        });
+        let result = runtime.call(&run);
+        ended.store(true, Ordering::Relaxed);
+        thread.join().unwrap();
+        runtime.start();
+        trap(result)
+    }
+
+    #[test]
+    fn the_stopper_ends_a_loop_that_does_not_ask() {
+        let mut runtime = with(options());
+        let first = r#"(module
+            (func (export "spin") (loop $l (br $l)))
+            (func (export "nothing")))"#;
+        let first = wat::parse_str(first).unwrap();
+        let first = runtime.instantiate(&first, &[]).unwrap();
+        let [spin, nothing] = ["spin", "nothing"].map(|n| runtime.export(&first, n).unwrap());
+        let cell = |code: &str| {
+            format!(
+                r#"(module
+                    (import "repl" "spin" (func $spin)) (import "repl" "nothing" (func $nothing))
+                    (import "env" "wasm_try" (func $try (param funcref anyref) (result i32)))
+                    (elem declare func $f)
+                    (func $f (param anyref) (call $spin))
+                    (func (export "run") {code}))"#
+            )
+        };
+        let imports = [
+            Import::Export(&spin),
+            Import::Export(&nothing),
+            Import::Host,
+        ];
+        for code in [
+            "(loop $l (br $l))",
+            "(call $spin)",
+            "(loop $l (call $nothing) (br $l))",
+            "(loop $l (drop (call $try (ref.func $f) (ref.null any))) (br $l))",
+        ] {
+            for _ in 0..10 {
+                let trap = struck(&mut runtime, &cell(code), &imports);
+                assert_eq!(trap.kind, TrapKind::Interrupt, "{code}");
+                assert_eq!(trap.frames, [], "{code}");
+                assert_eq!(runtime.call(&nothing), Ok(()), "{code}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_stopper_stops_the_cells_until_the_next_run() {
+        let mut runtime = with(options());
+        let wasm = wat::parse_str(EMPTY).unwrap();
+        let cell = runtime.instantiate(&wasm, &[]).unwrap();
+        let empty = runtime.export(&cell, "run").unwrap();
+        let stop = runtime.stopper();
+        stop();
+        assert_eq!(trap(runtime.call(&empty)).kind, TrapKind::Interrupt);
+        runtime.start();
+        assert_eq!(runtime.call(&empty), Ok(()));
+        // One can outlive the runtime.
+        drop(runtime);
+        stop();
+    }
+
+    #[test]
+    fn a_cell_goes_on_after_an_overflow_in_a_call_back() {
+        // WAMR makes an `ExecEnv` for an instance at the first call from another
+        // one. It has that of the first cell before the overflow, and makes that
+        // of the second in the call where the overflow is.
+        let first = r#"(module (type $f (func))
+            (table (export "table") 1 funcref)
+            (func (export "nothing"))
+            (func $deep (export "deep") (call $deep) (call $deep))
+            (func (export "back") (call_indirect (type $f) (i32.const 0))))"#;
+        let warms = r#"(module (import "repl" "nothing" (func $nothing))
+            (func (export "run") (call $nothing)))"#;
+        let second = r#"(module
+            (import "repl" "table" (table 1 funcref)) (import "repl" "deep" (func $deep))
+            (import "env" "wasm_try" (func $try (param funcref anyref) (result i32)))
+            (global $steps (export "steps") (mut i32) (i32.const 0))
+            (elem (i32.const 0) $catch) (elem declare func $f)
+            (func $f (param anyref) (call $deep))
+            (func $catch (local $n i32)
+                (global.set $steps (call $try (ref.func $f) (ref.null any)))
+                (loop $l (br_if $l (i32.lt_u
+                    (local.tee $n (i32.add (local.get $n) (i32.const 1))) (i32.const 10))))
+                (global.set $steps (i32.add (global.get $steps) (i32.const 1)))))"#;
+        let checks = r#"(module (import "repl" "steps" (global $steps (mut i32)))
+            (func (export "run") (if (i32.ne (global.get $steps) (i32.const 2)) (then unreachable))))"#;
+        let mut runtime = with(options());
+        let mut cell = |wat: &str, imports: &[Option<&Export>], names: &[&str]| -> Vec<Export> {
+            let imports: Vec<_> = imports
+                .iter()
+                .map(|import| import.map_or(Import::Host, Import::Export))
+                .collect();
+            let cell = runtime.instantiate(&wat::parse_str(wat).unwrap(), &imports);
+            let cell = cell.unwrap();
+            let export = |name: &&str| runtime.export(&cell, name).unwrap();
+            names.iter().map(export).collect()
+        };
+        let first = cell(first, &[], &["table", "nothing", "deep", "back"]);
+        let warms = cell(warms, &[Some(&first[1])], &["run"]);
+        let second = cell(
+            second,
+            &[Some(&first[0]), Some(&first[2]), None],
+            &["steps"],
+        );
+        let checks = cell(checks, &[Some(&second[0])], &["run"]);
+        for run in [&warms[0], &first[3], &checks[0]] {
+            assert_eq!(runtime.call(run), Ok(()));
         }
     }
 }

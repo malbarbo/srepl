@@ -27,7 +27,8 @@ pub trait Runtime {
     /// Begins a run of the user. A Stop that came before is forgotten, and one
     /// that comes from here on stops the code of any instantiation and call,
     /// until the next `start`. In a browser and on WAMR it stops only code that
-    /// asks `env.check_interrupt`. Nothing runs before the first one.
+    /// asks `env.check_interrupt`, but for the stop of `Wamr::stopper`. Nothing
+    /// runs before the first one.
     fn start(&mut self);
 
     /// Compiles a module and instantiates it with `imports`, one for each
@@ -93,7 +94,8 @@ pub struct Trap {
     /// The calls that were running, innermost first. In a browser, the calls of
     /// the engine that ran the cell come after those of the cell, and the
     /// browser can leave out the last ones. WAMR leaves out those after the
-    /// first 1,024, and has none for an exception that nothing caught.
+    /// first 1,024, and has none for an exception that nothing caught or for a
+    /// stop of `Wamr::stopper`.
     pub frames: Vec<Frame>,
 }
 

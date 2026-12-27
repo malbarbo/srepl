@@ -21,7 +21,8 @@
 //!   them apart by itself.
 //! - It calls `env.check_interrupt`, `[] -> [i32]`, at the entry of a function
 //!   and at the head of a loop, through a counter, and executes `unreachable`
-//!   when the answer is 1. In a browser and on WAMR nothing else stops a cell.
+//!   when the answer is 1. In a browser nothing else stops a cell, and neither
+//!   does on WAMR, but for `Wamr::stopper`.
 //! - It exits with a code from 0 to 125.
 //! - It gives its name in the name section, if the frames of a [`Trap`] have
 //!   to say which cell they are in.
