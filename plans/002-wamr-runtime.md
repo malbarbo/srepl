@@ -1,13 +1,24 @@
 # A runtime on WAMR
 
-Status: draft
+Status: reviewed
+
+Two subagents reviewed the draft on 2026-12-26. One checked the side of WAMR,
+with experiments on the prototype and ASan. It found that a cell that fails to
+instantiate can not be freed, that the hash of the loader does not serve across
+modules, that the finding R006 of WAMR makes a cast between cells answer wrong,
+that an old exception comes back in a later cell, that WASI has a state for each
+instance, and that a large default stack takes the address space. The other
+checked the side of srepl. It found that the frames have to say their cell, that
+the runtime has to look at the Stop by itself, and that the features, the
+coverage and the types of `Instance` and `Export` were left to guess. The text
+below has the corrections.
 
 srepl runs the cells on wasmtime, or on the wasm of a browser. This plan adds a
 third `Runtime`, on the fast interpreter of WAMR, as the module
 `src/runtime/wamr.rs` behind the Cargo feature `wamr`. The session, the shell
-and the contract of a cell stay as they are, but for one line of the contract
-("Stop"). WAMR is the fork of the user, `wasm-micro-runtime`, at `a5877101`, and
-it needs three small changes ("Changes to WAMR").
+and the contract of a cell stay as they are, but for what they say of a Stop. WAMR
+is the fork of the user, `wasm-micro-runtime`, at `a5877101`, and it needs
+changes ("Changes to WAMR").
 
 ## Why
 
@@ -33,8 +44,7 @@ many: 400 sessions, 3,393 cells.
   failure`. `ref.test` and `ref.cast` compare the pointers of two types, and
   each loaded module has its own. With the first change below there was no
   difference in the 400 sessions, and ASan found nothing.
-- A `start` that traps leaves the earlier cells as they were. When the last
-  instance that imports another one goes, WAMR frees the other one too, though
+- When the last instance that imports another one goes, WAMR frees the other one too, though
   the host still has it. The prototype added one to its count of importers.
 - An import that nothing gives is not refused: the cell runs until it calls it.
   `wasm_runtime_get_import_type` says which import is not linked.
@@ -44,8 +54,13 @@ many: 400 sessions, 3,393 cells.
   overflow`, three times in a row, with the session still good. wasmtime has
   about 16,000 calls in its default stack.
 - Two cells that tail call each other also fill the native stack.
-- The WASI of WAMR writes for the 400 sessions as it should. `proc_exit` leaves
-  its code in the instance that called it, which may not be the cell that runs.
+- The WASI of WAMR writes for the 400 sessions as it should, but each instance
+  has a state of its own: a file that one opens does not exist in another.
+  `proc_exit` leaves its code in the instance that called it, which may not be
+  the cell that runs.
+- A cell that traps while it is instantiated can leave a function in a table, or
+  an object in a global, of an earlier cell. WAMR frees the instance, and the
+  next use reads freed memory, by ASan.
 - At each trap WAMR prints the calls to the stdout of the process.
 
 ## Changes to WAMR
@@ -55,74 +70,115 @@ here works without the first.
 
 1. **Equal types of linked modules are one type at run time.** Each `WASMType`
    gets a pointer to the first equal type of the modules that are linked, and
-   `wasm_obj_is_instance_of_type` compares these pointers. A type of a module
-   alone points to itself, so the cost for it is one load. The types are found
-   with `wasm_type_equal_across_modules`, by the hash that the loader has, so
-   that a session of 1,000 cells does not compare each type to all the others.
-2. **A public way to link to an instance**:
-   `wasm_runtime_instantiation_args_set_linked_inst`, which sets `gc_heap_owner`,
-   and an instance that the host made lives until the host frees it. With it, a
-   function that unregisters and frees a module, as `wasm_runtime_unload` does
-   nothing in a build with several modules.
-3. **A build that keeps the calls of a trap and does not print them.** sgleam
-   does it by renaming a function in its CMake file.
+   `wasm_obj_is_instance_of_type`, by which every `ref.test` and `ref.cast`
+   goes, compares these pointers. A type of a module alone points to itself.
+   The types are in a table that belongs to the GC heap and goes with it. Its key
+   is a new hash of the whole rec group, since the one of the loader has the
+   addresses of the types of one module. A module enters the table when it is
+   about to be instantiated, and a module already in the table of another heap is
+   refused.
+2. **The finding R006** of `plans/review-findings.md` there: in a rec group,
+   whether a type is final passes from one type to the next, so two different
+   groups are taken as equal, and a cast between cells answers 1 where it has to
+   answer 0.
+3. **A public way to link to an instance**,
+   `wasm_runtime_instantiation_args_set_linked_inst`, with these rules: the host
+   frees each instance that it made, and nobody else does; an instance that fails
+   after it could write to another stays in the list of the heap until the heap
+   goes; and all of them share the WASI state of the first ("Decisions for the
+   user"). With it, a function that unregisters and frees a module, as
+   `wasm_runtime_unload` does nothing in a build with several modules.
 
-Not part of this plan: the tail call between instances. It goes to `PENDING.md`.
+Not part of this plan, and for `PENDING.md`: the tail call between instances,
+and a function imported under a supertype, which loses its own type, so that a
+cast to it in a third cell fails.
 
 ## The runtime
 
 `Wamr::new(options)` gives a `Runtime`. `Options` has the bytes of the stack of
-wasm, 64 MiB by default as in sgleam, of which only what is used takes memory,
-and the file descriptors of the stdin, stdout and stderr of the cells.
+wasm, 64 MiB by default as in sgleam, of which only what is used takes memory;
+the files of the stdin, stdout and stderr, which it owns; and the arguments, the
+environment and the directories of WASI.
 
+- **`Instance` and `Export` are plain data**, with no pointer and no `Drop`: the
+  number of a cell, and the number, the name and the kind of an export. `Session`
+  drops the runtime before its names, so one can outlive the runtime.
 - **Linking by name.** WAMR finds an import by the name of a registered module,
   and the names of a session are not that. So the runtime registers each cell
-  under a name of its own, unique in the process, and writes the import section
-  again before the load: an `Import::Export` becomes the name of its cell and of
-  its export. The rest of the module does not change. It is a pure function, in
-  `src/runtime/wamr/relink.rs`, that copies the type of each import by its
-  bytes, with the offsets that `wasmparser` gives.
-- **Instances.** The first instance is an empty module, which owns the GC heap,
-  so a first cell that fails does not take the heap with it. The runtime frees
-  the instances from the last to the first, and then the modules, and keeps the
-  bytes of each until then, since WAMR reads them. A cell that did not
-  instantiate is freed at once.
+  under a name of its own, unique in the process, whose text lives as long as
+  the module, and writes the import section again before the load: an
+  `Import::Export` becomes the name of its cell and of its export. The rest of
+  the module does not change. It is a pure function, in
+  `src/runtime/wamr/relink.rs`, that reads each import with the `BinaryReader`
+  of `wasmparser` and copies the bytes of its type. A compact import becomes
+  single ones, since WAMR does not read it.
+- **Checks before the load**, since WAMR says little or nothing: the number of
+  the imports, that the host has each one it is asked for, the type of
+  `env.wasm_try`, and that a function is `[] -> []` when it is called. An import
+  that WAMR did not link, by `wasm_runtime_get_import_type`, has another type.
+  The messages have the names of the cell, not the new ones.
+- **Instances.** The first is an empty module, which owns the GC heap and the
+  WASI state. The runtime frees the instances from the last to the first, and
+  then the modules and their bytes, when it goes. A module that was refused
+  before the instantiation is freed at once, and one that failed in it is not.
+- **Stacks.** An instance is made with a stack of 64 KiB, which a start function
+  also gets, and the 64 MiB are only of the `exec_env` that calls `run`. With
+  64 MiB for each, 300 cells that call one another took 20 GB of address space.
 - **`Why`.** WAMR says what ended a call only in text. One table gives the
-  `TrapKind` of each text, and a text it does not have is `Other`. A module that
-  does not load, or with an import that is not linked, is `Broken`, with the
-  name of the import.
-- **Frames** come from `wasm_runtime_dump_call_stack_to_buf`. The fast
-  interpreter gives an offset in its own code, so `offset` is `None`, and
-  `module` is `None` too.
+  `TrapKind` of each text, and a text it does not have is `Other`, as a full GC
+  heap, which stops at 1 GiB. A trap or an exit in the instantiation is `Trap` or
+  `Exit`. A module that does not load or link is `Broken`. No memory for an
+  instance is `Full`.
+- **After a failure** the runtime takes the text and the frames, and clears the
+  exception. Without it, a later cell that calls a function of the one that
+  trapped ends with the old trap.
+- **Frames** are taken while the calls are there, by the function that sgleam
+  puts in the place of `wasm_interp_create_call_stack`, which also keeps WAMR
+  from printing. `wasm_copy_callstack` gives the instance and the function of
+  each, and so the name of the cell and of the function. It keeps the innermost
+  1,024, since a longer trace makes each overflow that `env.wasm_try` catches
+  slow. The fast interpreter has an offset in its own code, so `offset` is
+  `None`.
 - **Exit.** `proc_exit` is a function of srepl, which keeps the code. The rest
   of WASI is the one of WAMR.
+- **State.** The functions of the host find the runtime that called them in a
+  thread local, set for the time of a call, since WAMR runs a start function in
+  an `exec_env` of its own.
 - **`env.wasm_try`** is as in sgleam: it calls the function, and clears the
   exception only when it is a stack overflow.
 
 ## Stop
 
 `env.check_interrupt` answers 1 after a Ctrl-C, the cell executes `unreachable`,
-and the runtime says `Interrupt`, as `Host` does. So WAMR needs no thread
-manager and no thread that calls `wasm_runtime_terminate`, which had a race in
-sgleam. The cost is that a cell that never asks can not be stopped. The contract
-already tells a cell to ask, and its reason becomes "in a browser and on WAMR
-nothing else stops a cell".
+and the runtime says `Interrupt`, as `Host` does. The runtime also looks at the
+flag before each instantiation and each call, for cells that end before they
+ask, and `start` clears it. So WAMR needs no thread manager and no thread that
+calls `wasm_runtime_terminate`, which had a race in sgleam. The cost is that a
+cell that never asks can not be stopped. The contract already tells a cell to
+ask. Its reason, and the doc of `Runtime::start`, now say that in a browser and
+on WAMR nothing else stops a cell.
 
-`src/runtime/ctrl_c.rs` now stops an engine of wasmtime. It gets a second
-target, a flag, and still stops only the last runtime that asked.
+`src/runtime/ctrl_c.rs` now stops an engine of wasmtime. What it stops becomes
+an enum: that engine, or a flag. It still stops only the last runtime that asked.
 
 ## The build
 
-- `build.rs`, new, does nothing without the feature. With it, it runs cmake on
-  `wamr/CMakeLists.txt`, written from the one of sgleam, and links the static
-  library. Options: fast interpreter, GC, reference types, exceptions, tail
-  calls, several modules, names of functions, calls of a trap, and libc-wasi.
-  Off: AOT, SIMD, threads, the builtin libc, and what installs a signal handler.
+- `build.rs`, new, only says when it runs again if the feature is off. With it,
+  it runs cmake on `wamr/CMakeLists.txt`, written from the one of sgleam, always
+  as a release build, and links the static library. On: fast interpreter, GC,
+  reference types, exceptions, tail calls, several modules, names of functions,
+  the copy of the calls, libc-wasi, and `WASM_STACK_GUARD_SIZE=65536`, without
+  which nested `env.wasm_try` ended the process. Off: AOT, SIMD, threads, the
+  builtin libc, and what installs a signal handler.
 - `WAMR_DIR` names the source. In the flake it is an input, as simplecode is:
   the private repository `wamr-work`, at the commit with the changes. The flake
   also gets cmake.
 - x86_64 Linux only, and any other target fails with a message.
-- No new crate. `wasmparser` is there already.
+- No new crate: `wasmparser` is there, and `libc` is optional already.
+- Features of srepl: `wamr = ["dep:libc"]`, apart from `native`, and both can be
+  on. `ctrl_c.rs` is there with either. The toy gets a feature `wamr` too, off by
+  default. `toy --wamr` starts the REPL on it, and in a build with `wamr` and no
+  `native` it is the only one. A build for wasm32 has neither.
 
 `unsafe` is used in `src/runtime/wamr.rs`, for the calls to the C API. It goes in
 "Exceptions" of `AGENTS.md`.
@@ -144,35 +200,53 @@ target, a flag, and still stops only the last runtime that asked.
 - **WASI in Rust**, as sgleam has. The one of WAMR is complete, and a language
   other than the toy uses more of it than `fd_write`.
 - **The linking in a C file of srepl**, with the internal headers of WAMR. It
-  would avoid the second change, and break with any change of those headers.
+  would avoid part of the third change, and break with any change of those headers.
 
 ## Checks
 
-- `tests/session.rs` and the unit tests of `native.rs` that are about the trait
-  run on both runtimes, from one list of cases.
-- `toy/tests/sequential.rs` and `toy/tests/repl.rs` run on both. `toy --wamr`
-  starts the REPL on WAMR.
-- New tests: a type of the user cast in a later cell, two types with the same
-  structure in different cells, a recursion between cells up to the trap and an
-  input after it, an import that is not linked, `proc_exit` called by a function
-  of an earlier cell, 1,000 sessions made and freed with no growth of memory,
-  and two sessions in two threads.
-- `make test`, `make check` and `make coverage` turn the feature on. If the
-  tests then take over a minute, those on WAMR become `make test-wamr`.
+- The cases of `tests/session.rs`, and those of `native.rs` that are about the
+  trait, run on both runtimes, from one list. What is of wasmtime stays in
+  `native.rs`: the limits of the store, the epoch and the collectors. The loops
+  of the tests of a Stop ask, in the versions for WAMR.
+- `toy/tests/sequential.rs` and `toy/tests/repl.rs` run on both. On WAMR the
+  output goes to a temporary file, since a pipe can fill.
+- New tests of the linking: a type of the user cast in a later cell, two types
+  with the same structure in different cells, the case of R006, compact imports,
+  an import exported again, an import that is not linked, and an export used
+  after its instance was dropped.
+- New tests of a failure: a recursion between cells up to the trap, and an input
+  after it; a trap in the start function and in a segment, after a function and
+  an object went to an earlier cell; a function of a cell that trapped, called
+  later; `proc_exit` in a function of an earlier cell; nested `env.wasm_try`.
+- New tests of a Stop: between two cells, and with a runtime of each kind in the
+  process. Two sessions run in two threads.
+- A test with a process of its own makes and frees sessions, and fails if the
+  resident memory of the last ones grows.
+- `make test`, `make check` and `make coverage` turn the feature on, from one
+  variable, which `scripts/coverage.sh` uses in both of its calls of cargo.
+  `make check` also lints `wamr` alone. If the default tests then take over a
+  minute, the lists on WAMR go to a target of their own, and the rest, which
+  covers `wamr.rs`, stays.
 - The tests run once with WAMR under ASan, at the end.
 - `make measure` gets a line for WAMR.
+- `AGENTS.md`, the README and the doc of `src/runtime.rs` change in the commits
+  that make them untrue.
 
 ## Steps
 
-1. The changes to WAMR, with tests there, and the push to `wamr-work`.
+1. The changes to WAMR, by a plan there, with tests, and the push to `wamr-work`.
 2. The flake, `build.rs` and a module that loads and runs in a test.
 3. `relink.rs`, instances, `Why` and frames, with the tests of the trait.
-4. `check_interrupt`, Ctrl-C and `wasm_try`.
+4. `env.check_interrupt`, Ctrl-C and `env.wasm_try`.
 5. The toy on both runtimes.
 6. Measurements, ASan, and `/code-review medium` and `/simplify`.
 
 ## Decisions for the user
 
-1. Whether step 1 may change the fork of WAMR, where another session works. A
-   plan of its own there, by the rules of that repository, comes first.
-2. Whether the source comes from `wamr-work` through the flake.
+1. Whether step 1 may change the fork of WAMR, where another session works.
+2. How the cells share WASI. Proposed: the linked instances share the state of
+   the first, in change 3. The others are WASI in Rust, with only the functions
+   that a language asks for, or a state for each cell, as a limit in the
+   contract: `fd_write` to the stdout works, and a file opened by a cell is
+   unknown to the others.
+3. Whether the source comes from `wamr-work` through the flake.
