@@ -1072,6 +1072,7 @@ unsafe extern "C" {
 
 #[cfg(test)]
 mod tests {
+    use super::super::LOOP;
     use super::*;
     use std::io::Read;
     use std::os::fd::OwnedFd;
@@ -1104,17 +1105,6 @@ mod tests {
     }
 
     const EMPTY: &str = r#"(module (func (export "run")))"#;
-
-    /// Writes a byte, and then asks at each turn.
-    const LOOP: &str = r#"(module $forever
-        (import "wasi_snapshot_preview1" "fd_write"
-            (func $write (param i32 i32 i32 i32) (result i32)))
-        (import "env" "check_interrupt" (func $check (result i32)))
-        (memory (export "memory") 1)
-        (data (i32.const 0) "\08\00\00\00\01\00\00\00.")
-        (func $spin (export "run")
-            (drop (call $write (i32.const 1) (i32.const 0) (i32.const 1) (i32.const 16)))
-            (loop $l (if (call $check) (then unreachable)) (br $l))))"#;
 
     /// Runs `wat`, a form of [`LOOP`], with a Stop that comes after its byte.
     fn stopped(wat: &str) -> (Wamr, Trap) {

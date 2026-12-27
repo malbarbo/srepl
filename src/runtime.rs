@@ -134,3 +134,15 @@ pub struct Frame {
     /// The offset of the code in the bytes of the module. WAMR does not say it.
     pub offset: Option<usize>,
 }
+
+/// A cell for the tests of a Stop. It writes a byte, and then asks at each turn.
+#[cfg(all(test, any(feature = "native", feature = "wamr")))]
+const LOOP: &str = r#"(module $forever
+    (import "wasi_snapshot_preview1" "fd_write"
+        (func $write (param i32 i32 i32 i32) (result i32)))
+    (import "env" "check_interrupt" (func $check (result i32)))
+    (memory (export "memory") 1)
+    (data (i32.const 0) "\08\00\00\00\01\00\00\00.")
+    (func $spin (export "run")
+        (drop (call $write (i32.const 1) (i32.const 0) (i32.const 1) (i32.const 16)))
+        (loop $l (if (call $check) (then unreachable)) (br $l))))"#;

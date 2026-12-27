@@ -264,6 +264,7 @@ fn kind(trap: wasmtime::Trap) -> TrapKind {
 
 #[cfg(test)]
 mod tests {
+    use super::super::LOOP;
     use super::*;
     use std::thread;
     use std::time::Duration;
@@ -327,16 +328,6 @@ mod tests {
         (type $t (struct))
         (global $g (export "g") (mut (ref null $t)) (ref.null $t))
         (func (export "run") (global.set $g (struct.new $t))))"#;
-
-    /// Writes a byte and never ends.
-    const LOOP: &str = r#"(module $forever
-        (import "wasi_snapshot_preview1" "fd_write"
-            (func $write (param i32 i32 i32 i32) (result i32)))
-        (memory (export "memory") 1)
-        (data (i32.const 0) "\08\00\00\00\01\00\00\00.")
-        (func $spin (export "run")
-            (drop (call $write (i32.const 1) (i32.const 0) (i32.const 1) (i32.const 16)))
-            (loop $l (br $l))))"#;
 
     #[test]
     fn a_stop_ends_a_loop_and_not_the_run_after_it() {

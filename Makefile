@@ -25,11 +25,9 @@ test:
 	cargo test $(CARGO_FLAGS)
 
 # WAMR in the static programs of Linux, those of aarch64 under qemu.
-MUSL_TARGETS = x86_64-unknown-linux-musl aarch64-unknown-linux-musl
-test-musl: $(MUSL_TARGETS:%=test-%)
-
-test-%-unknown-linux-musl:
-	cargo test --workspace --no-default-features --features toy/wamr --target $*-unknown-linux-musl
+test-musl:
+	cargo test $(CARGO_FLAGS) --no-default-features \
+	--target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
 
 # The toy in Deno, on the host of simplecode.
 test-web: import-map
