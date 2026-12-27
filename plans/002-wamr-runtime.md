@@ -1,6 +1,6 @@
 # A runtime on WAMR
 
-Status: reviewed
+Status: in progress, from `fef1a52`
 
 Two subagents reviewed the draft on 2026-12-26. One checked the side of WAMR,
 with experiments on the prototype and ASan. It found that a cell that fails to
