@@ -1,6 +1,6 @@
 # A runtime on WAMR
 
-Status: in progress, from `fef1a52`
+Status: done on 2026-12-27, from `fef1a52` to `f64307b`
 
 Two subagents reviewed the draft on 2026-12-26. One checked the side of WAMR,
 with experiments on the prototype and ASan. It found that a cell that fails to
@@ -240,3 +240,38 @@ an enum: that engine, or a flag. It still stops only the last runtime that asked
 
 The user approved the plan on 2026-12-26. The work starts when the plan 005 of
 the fork is done.
+
+## What landed
+
+The runtime, its tests, `toy --wamr` and a line in `make measure`, as planned.
+The cases of `tests/session.rs` and those of the trait are in `tests/runtimes/`.
+In one run, with the machine loaded, a cell took 33 us on WAMR, against 408 us on
+wasmtime with `copying` and 658 us with `drc`.
+
+What differs from the text above, or was decided on the way:
+
+- An `Export` has the number of its cell and its name, and no kind: the lookup of
+  WAMR says if it is a function. `CellId` has the index of the module, and the
+  runtime has one list of modules.
+- `relink.rs` also writes the export section, with a dot before each name but
+  `memory`, since WAMR gives a meaning to names such as `_start`. It leaves the
+  name section out, and the runtime keeps it.
+- `Wamr::new` fails with an error of its own, `StartError`.
+- A trap has the innermost 1,024 frames, and an exception that nothing caught has
+  none.
+- An `unreachable` is an interrupt only if `env.check_interrupt` told a cell of
+  the Stop.
+- WAMR is built with the extended constant expressions, which wasmtime accepts.
+- An import of a function with another type is found by the descriptor of the
+  import, and of the other kinds by the text of the error of the instantiation,
+  since the descriptors of WAMR do not have the tags.
+- The fork changed twice more: `367dc0e2` says that an import of a registered
+  module is linked, and `78674ac1` lets a read-only source be configured.
+
+The tests of WAMR ran under ASan at the end. It found no error in WAMR, and no
+leak but one in the evaluator of the toy. The test of the memory fails there,
+since the memory of ASan itself grows in the first sessions: in a run of 6,400
+sessions it was the same from the 800th on, with ASan and without it.
+
+`/code-review medium` found six defects, all fixed. What was left out is in
+`PENDING.md`.

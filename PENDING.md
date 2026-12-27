@@ -6,3 +6,8 @@ What is open, one line each, with where its detail lives.
 - runtime: the Ctrl-C of Windows compiles for `x86_64-pc-windows-gnu`, and was never run.
 - toy: the evaluator of the tests leaks what is in a cycle of closures, 416 KB in the unit tests of the toy by AddressSanitizer. Nothing of srepl leaks.
 - runtime: `Host` ran in Deno and Chromium only. Run it in Firefox and Safari, where the words of a trap are others.
+- runtime: on WAMR a tail call from a cell to another takes native stack, so two cells that tail call each other end in a stack overflow. See `plans/done/002-wamr-runtime.md`.
+- runtime: on WAMR a function that a cell imports under a supertype of its type loses its own, and a cast to it in a third cell fails. See `plans/done/002-wamr-runtime.md`.
+- runtime: on WAMR the time to instantiate a cell grows with the cells before it, from 12 us at 1,000 to 350 us at 16,000. The fix is in the fork, whose `PENDING.md` has it.
+- runtime: `Wamr::export` looks at each export for each name, so a cell that publishes 2,000 names takes 5 ms to publish them.
+- runtime: each `Wamr::call` maps a stack of 64 MiB and frees it, about 3 us. One stack for the session would do, if its limits of the auxiliary stack follow the module.
