@@ -31,6 +31,7 @@ on_each_runtime! {
     two_runtimes_run_in_two_threads
     a_name_of_an_export_means_nothing
     a_memory_has_the_size_that_its_cell_declares
+    a_constant_expression_can_compute
 }
 
 fn runtime<E: Tested>() -> E {
@@ -650,4 +651,17 @@ fn a_memory_has_the_size_that_its_cell_declares<E: Tested>() {
             (if (i32.ne (memory.size) (i32.const 2)) (then unreachable))
             (i32.store (i32.const 100000) (i32.const 1))))"#;
     assert_eq!(run_with(&mut runtime, wat, &[&memory]), Ok(()));
+}
+
+fn a_constant_expression_can_compute<E: Tested>() {
+    let wat = r#"(module
+        (global $a i32 (i32.add (i32.const 1) (i32.mul (i32.const 2) (i32.const 3))))
+        (global $b i64 (i64.sub (i64.const 1) (i64.const 2)))
+        (memory 1)
+        (data (offset (i32.add (i32.const 1) (i32.const 1))) "x")
+        (func (export "run")
+            (if (i32.ne (global.get $a) (i32.const 7)) (then unreachable))
+            (if (i64.ne (global.get $b) (i64.const -1)) (then unreachable))
+            (if (i32.ne (i32.load8_u (i32.const 2)) (i32.const 120)) (then unreachable))))"#;
+    assert_eq!(run(&mut runtime::<E>(), wat), Ok(()));
 }
