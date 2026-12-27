@@ -7,7 +7,7 @@ IMPORT_MAP = $(TARGET_DIR)/import_map.json
 export CARGO_FLAGS = --workspace --features toy/wamr
 DENO_FLAGS = --config toy/web/deno.json --import-map $(IMPORT_MAP)
 
-.PHONY: check test test-web measure coverage import-map
+.PHONY: check test test-musl test-web measure coverage import-map
 
 # The formatters, the lints, and the builds with other features: WAMR alone, and
 # what a browser runs, which has neither WAMR nor wasmtime.
@@ -23,6 +23,13 @@ check: import-map
 
 test:
 	cargo test $(CARGO_FLAGS)
+
+# WAMR in the static programs of Linux, those of aarch64 under qemu.
+MUSL_TARGETS = x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+test-musl: $(MUSL_TARGETS:%=test-%)
+
+test-%-unknown-linux-musl:
+	cargo test --workspace --no-default-features --features toy/wamr --target $*-unknown-linux-musl
 
 # The toy in Deno, on the host of simplecode.
 test-web: import-map

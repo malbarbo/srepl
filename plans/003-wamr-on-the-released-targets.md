@@ -72,11 +72,11 @@ does not need the change, and it is for the fork.
 gives both to cmake. The names in `wamr/CMakeLists.txt` go away.
 
 The C compiler is the one that the crate `cc` finds for the target. Only its path
-goes to cmake, in `CMAKE_C_COMPILER`, since its arguments have flags of a debug
-build. A `CC` with arguments is refused with a message. When the target is not
-the host, cmake also gets `CMAKE_SYSTEM_NAME` and `CMAKE_SYSTEM_PROCESSOR`. The
-script runs again when a variable that it or cmake reads changes: `CC*`, `CFLAGS*`
-and `CMAKE_GENERATOR`.
+goes to cmake, in `CMAKE_C_COMPILER`, with the flags that the user has in `CC` and
+`CFLAGS`. The flags that `cc` chooses are those of a debug build. When the target
+is not the host, cmake also gets `CMAKE_SYSTEM_NAME` and `CMAKE_SYSTEM_PROCESSOR`.
+The script runs again when a variable that it or cmake reads changes: `CC*`,
+`CFLAGS*` and `CMAKE_GENERATOR`.
 
 The shell of the flake exports `CC=gcc`, which `cc` takes for any target that has
 no variable of its own, so a build for musl would use the compiler for glibc and
@@ -143,16 +143,19 @@ for Windows asks for more with `/STACK:8388608`, as spython does. The doc of
   the same sleep of 50 ms changes too. This is a commit of its own, and comes
   first.
 - A test runs the binary of the toy with 400 cells, each calling the one before
-  it, so that the calls are on the main thread.
+  it, so that the calls are on the main thread. On x86_64 musl it is a known
+  failure until the fork has the fix, and fails when it starts to pass. It passes
+  on aarch64 under qemu, which maps the whole stack at the start. A real machine
+  should fail as x86_64 does, but none ran it.
 - `make test-musl` runs the tests with `wamr` and without `native` for the two
   musl targets, the one of aarch64 under qemu. The flake gets the two C
   compilers, the two Rust targets and qemu. It is apart from `make test`, and
   runs at the end of a plan and after a change to the build or to `wamr.rs`.
   "Project" says how long it takes.
-- What only runs on Linux is ignored elsewhere with the reason, which cargo
-  prints: the test of the memory, which reads `/proc`. On Windows the test of
-  Ctrl-C is ignored the same way, and its item stays in `PENDING.md`. `measure`
-  leaves the memory out where it can not read it.
+- On Windows the test of Ctrl-C is ignored with the reason, which cargo prints,
+  and its item stays in `PENDING.md`. The test of the memory and `measure` read
+  `/proc`. Both need the feature `wamr`, so they are for later, with macOS and
+  Windows.
 - The workflow runs `cargo test --workspace --target` for each of the five
   targets, with the default features, so without WAMR. This was not run before on
   musl, Windows or macOS. A defect of srepl that it finds is fixed here. One that
@@ -197,7 +200,7 @@ Each step updates `AGENTS.md`, the README, `Cargo.toml` and the messages that it
 makes untrue.
 
 1. The tests of a Stop.
-2. The workflow, with wasmtime, and what is ignored outside Linux. The user pushes,
+2. The workflow, with wasmtime, and the ignored test of Windows. The user pushes,
    or asks for the push, that runs it.
 3. `build.rs` and `CMakeLists.txt` for musl and aarch64, the flake, the test of
    the 400 cells and `make test-musl`. It ends when the fork gives the stack of

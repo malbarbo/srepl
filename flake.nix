@@ -47,8 +47,18 @@
           "llvm-tools"
           "rustfmt"
         ];
-        targets = [ "wasm32-wasip1" ];
+        targets = [
+          "wasm32-wasip1"
+          "x86_64-unknown-linux-musl"
+          "aarch64-unknown-linux-musl"
+        ];
       };
+      # The path of the C compiler that builds for musl on another system.
+      # It is not in the PATH, where its variables would reach the compiler of
+      # this machine.
+      musl = cross: "${cross.stdenv.cc}/bin/${cross.stdenv.cc.targetPrefix}cc";
+      muslX86 = musl pkgs.pkgsCross.musl64;
+      muslArm = musl pkgs.pkgsCross.aarch64-multiplatform-musl;
     in
     {
       # mkShell, not mkShellNoCC: wasmtime builds C with cc.
@@ -66,6 +76,13 @@
           python3
         ]);
         SIMPLECODE = "${simplecode}";
+        # `make test-musl` uses these. Without the CC of a target, a build for it
+        # takes the CC of the shell, which is for glibc.
+        CC_x86_64_unknown_linux_musl = muslX86;
+        CC_aarch64_unknown_linux_musl = muslArm;
+        CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER = muslX86;
+        CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER = muslArm;
+        CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUNNER = "${pkgs.qemu-user}/bin/qemu-aarch64";
         # A value from outside names a local copy, to change both at once.
         shellHook = ''
           export WAMR_DIR="''${WAMR_DIR:-${wamr}}"

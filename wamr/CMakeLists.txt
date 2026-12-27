@@ -1,11 +1,10 @@
 # Builds the fast interpreter of WAMR as a static library. `build.rs` runs it,
-# with the root of the source of WAMR in WAMR_ROOT_DIR.
+# with the root of the source of WAMR in WAMR_ROOT_DIR, and the target in
+# WAMR_BUILD_PLATFORM and WAMR_BUILD_TARGET.
 cmake_minimum_required(VERSION 3.14)
 project(srepl_wamr C ASM)
 
 set(CMAKE_C_STANDARD 99)
-set(WAMR_BUILD_PLATFORM linux)
-set(WAMR_BUILD_TARGET X86_64)
 
 set(WAMR_BUILD_INTERP 1)
 set(WAMR_BUILD_FAST_INTERP 1)

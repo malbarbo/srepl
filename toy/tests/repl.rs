@@ -259,6 +259,37 @@ fn the_prompt_reads_inputs_and_commands<E: Tested>() {
     assert_eq!(err, "error: expected `)`, found the end\n");
 }
 
+/// The calls are on the main thread of the binary, whose stack is not that of
+/// the threads of the other tests.
+fn cells_call_each_other_400_deep<E: Tested>() {
+    let mut input = "def f0(x: Int) -> Int = x + 1\n".to_string();
+    for i in 1..400 {
+        let before = i - 1;
+        input += &format!("def f{i}(x: Int) -> Int = f{before}(x) + 1\n");
+    }
+    let (out, err, _) = prompt::<E>(&(input + "f399(0)\n"));
+    assert_eq!((out.as_str(), err.as_str()), ("400\n", ""));
+}
+
+#[cfg(feature = "native")]
+#[test]
+fn cells_call_each_other_400_deep_on_wasmtime() {
+    cells_call_each_other_400_deep::<srepl::runtime::native::Wasmtime>();
+}
+
+// A known failure on musl: WAMR takes 128 KiB for the stack of the main thread.
+// When it passes, this test fails, and goes to `on_each_runtime`. It passes on
+// aarch64 under qemu, which maps the whole stack at the start.
+#[cfg(feature = "wamr")]
+#[test]
+#[cfg_attr(
+    all(target_arch = "x86_64", target_env = "musl"),
+    should_panic(expected = "stack overflow")
+)]
+fn cells_call_each_other_400_deep_on_wamr() {
+    cells_call_each_other_400_deep::<srepl::runtime::wamr::Wamr>();
+}
+
 #[test]
 fn an_argument_that_is_not_there_is_refused() {
     let toy = Command::new(env!("CARGO_BIN_EXE_toy")).arg("--x").output();

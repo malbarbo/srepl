@@ -262,7 +262,7 @@ it modules and names.
   `native`. `src/runtime/wamr.rs` is the one on the interpreter of WAMR, behind
   the feature `wamr`. `src/runtime/host.rs` is the one of an engine that is a
   wasm module, on the host of simplecode, whose `ENGINE.md` describes it.
-- `wamr/` and `build.rs`: build WAMR, from the source in `WAMR_DIR`. The flake
+- `wamr/`, which `build.rs` calls: builds WAMR, from the source in `WAMR_DIR`. The flake
   gives it, from a fork in a private repository. To change both at once, set
   `WAMR_DIR` to a local copy before `nix develop`.
 - `src/session.rs`: links and runs the cells. Its doc is the contract of a
@@ -282,6 +282,10 @@ it modules and names.
 - `make check` runs the formatters and the lints, also of the builds for WAMR
   alone and for the browser.
 - `make test` runs the default tests.
+- `make test-musl` runs the tests with WAMR alone in the static programs of
+  x86_64 and aarch64 Linux, the second under qemu. It takes a minute and a half
+  with its build. Run it after a change to `wamr/`, `src/runtime/wamr.rs` or the
+  flake, and at the end of a plan.
 - `make test-web` runs the toy in Deno. It takes a few seconds after a build of
   its own. Run it after a change to the runtime, the session or the toy, and at
   the end of a plan.
