@@ -145,10 +145,11 @@ impl Wamr {
         let dirs = options.dirs.into_iter().map(|dir| {
             // WAMR takes the two paths in one text, and cuts it at the first
             // `::`.
-            match dir.host.to_str() {
-                Some(host) if !dir.guest.contains("::") => Ok(format!("{}::{host}", dir.guest)),
-                _ => Err(StartError(format!("WAMR can not name {dir:?}"))),
-            }
+            dir.host
+                .to_str()
+                .map(|host| format!("{}::{host}", dir.guest))
+                .filter(|dirs| dirs.find("::") == Some(dir.guest.len()))
+                .ok_or_else(|| StartError(format!("WAMR can not name {dir:?}")))
         });
         let dirs = texts(dirs.collect::<Result<_, _>>()?)?;
         let pointers = |texts: &[CString]| -> Vec<*const c_char> {
@@ -1307,6 +1308,8 @@ mod tests {
         assert!(message.contains("/there/is/no/such"), "{message}");
         let message = start("/", "a::b");
         assert!(message.contains("a::b"), "{message}");
+        let message = start("/", "c:");
+        assert!(message.contains("c:\""), "{message}");
     }
 
     #[test]
