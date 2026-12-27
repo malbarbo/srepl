@@ -71,7 +71,7 @@ of all, since nothing here works without them:
 1. Equal types of all the modules have one number, which casts compare.
 2. A public way to link a new instance to one that ran, and to unload a module.
    All the linked instances live until the first goes, also one that failed, and
-   they share its WASI context ("Decisions for the user").
+   they share its WASI context ("Decisions of the user").
 
 That plan waits for two groups of the plan 004 of the fork, which fix the
 defects R006 and R051 and change the same lines.
@@ -228,13 +228,12 @@ an enum: that engine, or a flag. It still stops only the last runtime that asked
 5. The toy on both runtimes.
 6. Measurements, ASan, and `/code-review medium` and `/simplify`.
 
-## Decisions for the user
+## Decisions of the user
 
-1. Whether step 1 may change the fork of WAMR. The user agreed on 2026-12-26 to a
-   plan there, and approves that plan before its work starts.
-2. How the cells share WASI. Proposed: the linked instances share the state of
-   the first. The others are WASI in Rust, with only the functions
-   that a language asks for, or a state for each cell, as a limit in the
-   contract: `fd_write` to the stdout works, and a file opened by a cell is
-   unknown to the others.
-3. Whether the source comes from `wamr-work` through the flake.
+1. The fork of WAMR changes by its plan 005, which the user approved on
+   2026-12-26. It starts after groups 5 and 7 of the plan 004 of the fork.
+2. The cells share the WASI context of the first instance, approved with that
+   plan. The others were WASI in Rust, with only the functions that a language
+   asks for, or a state for each cell, as a limit in the contract.
+
+Open: whether the source of WAMR comes from `wamr-work` through the flake.
