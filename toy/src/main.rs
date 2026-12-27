@@ -1,5 +1,7 @@
 //! The prompt of the toy language: it reads inputs from stdin, a line each, or
 //! more while a parenthesis is open.
+//!
+//! `--wamr` runs the cells on WAMR, in a build that has another runtime too.
 
 use std::error::Error;
 use std::io::{self, BufRead};
@@ -10,7 +12,7 @@ use srepl::shell::{Enter, Shell, Status, time};
 use toy::repl::Toy;
 
 #[cfg(feature = "native")]
-fn runtime() -> Result<impl Runtime, Box<dyn Error>> {
+fn wasmtime() -> Result<impl Runtime, Box<dyn Error>> {
     use srepl::runtime::native::{Options, Wasmtime};
     let wasi = srepl::runtime::native::wasmtime_wasi::WasiCtxBuilder::new()
         .inherit_stdio()
@@ -20,13 +22,33 @@ fn runtime() -> Result<impl Runtime, Box<dyn Error>> {
     Ok(runtime)
 }
 
-#[cfg(not(feature = "native"))]
-fn runtime() -> Result<impl Runtime, Box<dyn Error>> {
-    Ok(srepl::runtime::host::Host)
+#[cfg(feature = "wamr")]
+fn wamr() -> Result<impl Runtime, Box<dyn Error>> {
+    use srepl::runtime::wamr::{Options, Wamr};
+    let runtime = Wamr::new(Options::inherit_stdio()?)?;
+    runtime.stop_on_ctrl_c();
+    Ok(runtime)
 }
 
 fn main() -> Result<ExitCode, Box<dyn Error>> {
-    let mut shell = Shell::new(Toy::new(runtime()?)?);
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match args[..] {
+        #[cfg(feature = "native")]
+        [] => repl(wasmtime()?),
+        #[cfg(all(feature = "wamr", not(feature = "native")))]
+        [] => repl(wamr()?),
+        #[cfg(feature = "wamr")]
+        ["--wamr"] => repl(wamr()?),
+        #[cfg(target_family = "wasm")]
+        [] => repl(srepl::runtime::host::Host),
+        _ => Err(format!("this build of the toy does not take {args:?}").into()),
+    }
+}
+
+/// Reads the inputs and runs them on `runtime`.
+fn repl(runtime: impl Runtime) -> Result<ExitCode, Box<dyn Error>> {
+    let mut shell = Shell::new(Toy::new(runtime)?);
     shell.add(time());
     let mut input = String::new();
     let mut lines = io::stdin().lock().lines();

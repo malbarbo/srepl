@@ -4,7 +4,7 @@ WASM_TARGET = wasm32-wasip1
 IMPORT_MAP = $(TARGET_DIR)/import_map.json
 # The builds for this machine have both of its runtimes. scripts/coverage.sh uses
 # the same.
-export CARGO_FLAGS = --workspace --features srepl/wamr
+export CARGO_FLAGS = --workspace --features toy/wamr
 DENO_FLAGS = --config toy/web/deno.json --import-map $(IMPORT_MAP)
 
 .PHONY: check test test-web measure coverage import-map
@@ -14,7 +14,7 @@ DENO_FLAGS = --config toy/web/deno.json --import-map $(IMPORT_MAP)
 check: import-map
 	cargo fmt --all -- --check
 	cargo clippy $(CARGO_FLAGS) --all-targets -- -D warnings
-	cargo clippy -p srepl --no-default-features --features wamr --all-targets -- -D warnings
+	cargo clippy $(CARGO_FLAGS) --no-default-features --all-targets -- -D warnings
 	cargo clippy --workspace --no-default-features --target $(WASM_TARGET) -- -D warnings
 	nixfmt --check flake.nix
 	deno fmt --check toy/web

@@ -1,6 +1,6 @@
 //! The language is sequential: `p; q` in one input means `p` and then `q`, each
 //! in an input of its own.
-#![cfg(feature = "native")]
+#![cfg(any(feature = "native", feature = "wamr"))]
 
 #[path = "../../tests/common/mod.rs"]
 mod common;

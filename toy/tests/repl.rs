@@ -1,6 +1,6 @@
 //! What a list of phrases that all return does not test: the inputs that fail,
 //! and the prompt.
-#![cfg(feature = "native")]
+#![cfg(any(feature = "native", feature = "wamr"))]
 
 #[path = "../../tests/common/mod.rs"]
 mod common;
@@ -22,6 +22,27 @@ on_each_runtime! {
     a_frame_names_the_input_of_its_code
     a_wrong_input_does_not_run
     the_repl_answers_the_prompt
+    the_prompt_reads_inputs_and_commands
+}
+
+/// What differs from a runtime to another.
+trait Tested: Engine {
+    /// The arguments of the binary that runs on it.
+    const ARGS: &[&str];
+    /// The frames of a stack overflow go up to the first call.
+    const ALL_FRAMES: bool;
+}
+
+#[cfg(feature = "native")]
+impl Tested for srepl::runtime::native::Wasmtime {
+    const ARGS: &[&str] = &[];
+    const ALL_FRAMES: bool = true;
+}
+
+#[cfg(feature = "wamr")]
+impl Tested for srepl::runtime::wamr::Wamr {
+    const ARGS: &[&str] = &["--wamr"];
+    const ALL_FRAMES: bool = false;
 }
 
 struct Session<E: Engine> {
@@ -59,7 +80,7 @@ impl<E: Engine> Session<E> {
     }
 }
 
-fn the_values_are_shown<E: Engine>() {
+fn the_values_are_shown<E: Tested>() {
     let mut session = Session::<E>::new();
     session.shows("0; 1200; 3-5", "0\n1200\n-2\n");
     session.shows("0-9223372036854775807-1", "-9223372036854775808\n");
@@ -83,7 +104,7 @@ fn the_values_are_shown<E: Engine>() {
     session.shows(&format!("M({ls})"), &format!("M({lines})\n"));
 }
 
-fn a_failure_defines_nothing_and_keeps_what_was_written<E: Engine>() {
+fn a_failure_defines_nothing_and_keeps_what_was_written<E: Tested>() {
     let mut session = Session::<E>::new();
     session.shows(
         "var x = 1; let y = 1; def f() -> Int = 1; fn g() -> Int = f()",
@@ -98,7 +119,7 @@ fn a_failure_defines_nothing_and_keeps_what_was_written<E: Engine>() {
     session.fails("z", "", "error: there is no `z`");
 }
 
-fn a_type_of_an_input_that_failed_is_not_a_later_one<E: Engine>() {
+fn a_type_of_an_input_that_failed_is_not_a_later_one<E: Tested>() {
     let mut session = Session::<E>::new();
     session.shows("type A(); var a = A()", "");
     session.fails("type B < A(n: Int); a = B(5); fail", "", "failed");
@@ -106,7 +127,7 @@ fn a_type_of_an_input_that_failed_is_not_a_later_one<E: Engine>() {
     session.shows("type B < A(n: Int); a is B; a; B(6) is B", "0\nB(5)\n1\n");
 }
 
-fn a_type_that_took_the_name_of_another_is_another<E: Engine>() {
+fn a_type_that_took_the_name_of_another_is_another<E: Tested>() {
     let mut session = Session::<E>::new();
     session.shows(
         "type A(n: Int); fn old(a: A) -> Int = a.n; let a = A(1)",
@@ -116,13 +137,13 @@ fn a_type_that_took_the_name_of_another_is_another<E: Engine>() {
     session.fails("old(A(1))", "", "error: `A(1)` is of type A, not A");
 }
 
-fn a_stack_overflow_ends_the_input_only<E: Engine>() {
+fn a_stack_overflow_ends_the_input_only<E: Tested>() {
     let mut session = Session::<E>::new();
     session.fails("def f() -> Int = 1 + f(); 1; f()", "1\n", "stack overflow");
     session.shows("2", "2\n");
 }
 
-fn a_frame_names_the_input_of_its_code<E: Engine>() {
+fn a_frame_names_the_input_of_its_code<E: Tested>() {
     let mut session = Session::<E>::new();
     session.shows("def f(n: Int) -> Int = n", "");
     session.shows("fn g() -> Int = f(1)", "");
@@ -134,6 +155,9 @@ fn a_frame_names_the_input_of_its_code<E: Engine>() {
     let innermost = &trap.frames[0];
     assert_eq!(innermost.module.as_deref(), Some("input 3"));
     assert_eq!(innermost.func.as_deref(), Some("f"));
+    if !E::ALL_FRAMES {
+        return;
+    }
     let mut calls: Vec<_> = trap
         .frames
         .iter()
@@ -151,7 +175,7 @@ fn a_frame_names_the_input_of_its_code<E: Engine>() {
     );
 }
 
-fn a_wrong_input_does_not_run<E: Engine>() {
+fn a_wrong_input_does_not_run<E: Tested>() {
     let mut session = Session::<E>::new();
     session.shows(
         "type A(n: Int); type B < A(); let y = 1; def f(n: Int) -> Int = n",
@@ -175,7 +199,7 @@ fn a_wrong_input_does_not_run<E: Engine>() {
     }
 }
 
-fn the_repl_answers_the_prompt<E: Engine>() {
+fn the_repl_answers_the_prompt<E: Tested>() {
     let mut session = Session::<E>::new();
     session.shows(
         "type Apple(); let apple = 1; fn at(a: Apple) -> Int = 1",
@@ -199,8 +223,9 @@ fn the_repl_answers_the_prompt<E: Engine>() {
 }
 
 /// Runs the binary: its streams, and its exit code.
-fn prompt(input: &str) -> (String, String, Option<i32>) {
+fn prompt<E: Tested>(input: &str) -> (String, String, Option<i32>) {
     let mut toy = Command::new(env!("CARGO_BIN_EXE_toy"))
+        .args(E::ARGS)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -219,18 +244,25 @@ fn prompt(input: &str) -> (String, String, Option<i32>) {
     )
 }
 
-#[test]
-fn the_prompt_reads_inputs_and_commands() {
-    let (out, err, code) = prompt("let x = (1 +\n2)\nx\n\n:type x\nfail\n:typ\n:quit\n3\n");
+fn the_prompt_reads_inputs_and_commands<E: Tested>() {
+    let (out, err, code) = prompt::<E>("let x = (1 +\n2)\nx\n\n:type x\nfail\n:typ\n:quit\n3\n");
     assert_eq!(out, "3\nInt\n");
     assert_eq!(
         err,
         "failed\nUnknown command :typ. Type :help to see the commands.\n"
     );
     assert_eq!(code, Some(0));
-    let (out, ..) = prompt(":time 7\n");
+    let (out, ..) = prompt::<E>(":time 7\n");
     assert!(out.starts_with("7\nTime: "), "{out}");
-    let (out, err, _) = prompt("1\n(2");
+    let (out, err, _) = prompt::<E>("1\n(2");
     assert_eq!(out, "1\n");
     assert_eq!(err, "error: expected `)`, found the end\n");
+}
+
+#[test]
+fn an_argument_that_is_not_there_is_refused() {
+    let toy = Command::new(env!("CARGO_BIN_EXE_toy")).arg("--x").output();
+    let output = toy.expect("the binary starts");
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--x"));
 }

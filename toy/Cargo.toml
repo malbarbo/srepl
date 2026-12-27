@@ -17,7 +17,7 @@ required-features = ["native"]
 default = ["native"]
 # The cells run on wasmtime, and not on the wasm of the host.
 native = ["srepl/native"]
-# The tests share those of srepl, which has a runtime behind it.
+# `toy --wamr` runs the cells on WAMR. Without `native`, `toy` does too.
 wamr = ["srepl/wamr"]
 
 [dependencies]
