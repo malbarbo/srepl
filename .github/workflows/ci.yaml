@@ -1,0 +1,69 @@
+name: ci
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The targets that the programs that use srepl release, with wasmtime only,
+  # since the source of WAMR is in a private repository. `make check`, the tests
+  # with WAMR and those of the browser run on the machine of the developer.
+  test:
+    name: Test (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      # One target that fails leaves the others to finish.
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+
+          - os: windows-2022
+            target: x86_64-pc-windows-msvc
+
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+
+          - os: macos-15
+            target: aarch64-apple-darwin
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # The flake is only for x86_64 Linux and needs a private repository, so
+      # only the version of Rust comes from it.
+      - name: Install Rust
+        run: |
+          version=$(sed -n 's/.*rust-bin\.stable\."\([0-9.]*\)".*/\1/p' flake.nix)
+          test -n "$version"
+          rustup toolchain install "$version" --profile minimal --target ${{ matrix.target }}
+          echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
+
+      - name: Install musl
+        if: contains(matrix.target, 'linux-musl')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          target=$(echo ${{ matrix.target }} | tr - _)
+          echo "CC_$target=musl-gcc" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_${target^^}_LINKER=musl-gcc" >> "$GITHUB_ENV"
+
+      - name: Test
+        env:
+          RUST_BACKTRACE: "1"
+        run: cargo test --locked --workspace --target ${{ matrix.target }}

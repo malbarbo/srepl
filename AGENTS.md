@@ -291,6 +291,9 @@ it modules and names.
 - `make coverage` runs them again and fails under the minimum line coverage,
   which is 80%.
 
+`.github/workflows/ci.yaml` runs `cargo test` on Linux with musl, Windows and
+macOS, at each push. It has wasmtime only, since the source of WAMR is private.
+
 ### Conventions in the code
 
 - No type, name or message of srepl mentions a language that uses it. What
@@ -298,6 +301,10 @@ it modules and names.
   language can use.
 
 ### Exceptions
+
+The workflow of GitHub does not use the flake, which is only for x86_64 Linux and
+needs private repositories. It takes the version of Rust from `flake.nix`, and
+the C compiler from the machine that runs it.
 
 `unsafe` is used in three places:
 
