@@ -235,5 +235,8 @@ an enum: that engine, or a flag. It still stops only the last runtime that asked
 2. The cells share the WASI context of the first instance, approved with that
    plan. The others were WASI in Rust, with only the functions that a language
    asks for, or a state for each cell, as a limit in the contract.
+3. The source of WAMR comes from `wamr-work` through the flake, and `WAMR_DIR`
+   can name a local copy instead, for work on both.
 
-Open: whether the source of WAMR comes from `wamr-work` through the flake.
+The user approved the plan on 2026-12-26. The work starts when the plan 005 of
+the fork is done.
