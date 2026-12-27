@@ -4,7 +4,9 @@
 //! WAMR gives an import what the module registered under its first name exports
 //! under the second. The names of a cell are those of its session, so each
 //! import of an earlier cell gets the name that the runtime registered the cell
-//! with, and that of the export.
+//! with, and that of the export. A function that the language gives is one of a
+//! single runtime, and WAMR keeps the names for the whole process, so its module
+//! gets a name of the runtime.
 //!
 //! WAMR also gives a meaning to some names of exports: it calls
 //! `__post_instantiate` by itself, takes `_start` for a program, and cuts a
@@ -15,8 +17,8 @@ use std::ffi::CString;
 use std::ops::Range;
 
 use wasmparser::{
-    BinaryReader, BinaryReaderError, CompositeInnerType, RefType, TypeRef, TypeSectionReader,
-    ValType,
+    BinaryReader, BinaryReaderError, CompositeInnerType, RefType, SubType, TypeRef,
+    TypeSectionReader, ValType,
 };
 
 /// What gives an import of an earlier cell.
@@ -55,8 +57,29 @@ pub(super) struct Linked {
     pub module: String,
     pub name: String,
     pub kind: Kind,
-    /// `None` is what the host gives.
-    pub origin: Option<Origin>,
+    pub source: Source,
+}
+
+/// What gives an import.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Source {
+    /// An earlier cell.
+    Cell(Origin),
+    /// The language, with a [`Provided`] whose type was checked.
+    Language,
+    /// srepl, or the WASI of WAMR, if they have it.
+    Host,
+}
+
+/// A function that the language gives.
+#[derive(Debug)]
+pub(super) struct Provided {
+    pub module: String,
+    pub name: String,
+    /// The name of the module for WAMR.
+    pub registered: String,
+    pub params: &'static [ValType],
+    pub results: &'static [ValType],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +94,7 @@ pub(super) enum Kind {
 /// The function of the host whose type only this module checks, since for WAMR
 /// a reference is as good as another.
 const WASM_TRY: (&str, &str) = ("env", "wasm_try");
+const WASM_TRY_PARAMS: [ValType; 2] = [ValType::FUNCREF, ValType::Ref(RefType::ANYREF)];
 
 const TYPE_SECTION: u8 = 1;
 const IMPORT_SECTION: u8 = 2;
@@ -78,16 +102,20 @@ const EXPORT_SECTION: u8 = 7;
 const CUSTOM_SECTION: u8 = 0;
 
 /// Gives each import of `wasm` what `origins` has for it, in the same order,
-/// where `None` is what the host gives. An `Err` says what is wrong with the
-/// module.
-pub(super) fn relink(wasm: &[u8], origins: Vec<Option<Origin>>) -> Result<Relinked, String> {
+/// where `None` is what the host gives, one of `provided` first. An `Err` says
+/// what is wrong with the module.
+pub(super) fn relink(
+    wasm: &[u8],
+    origins: Vec<Option<Origin>>,
+    provided: &[Provided],
+) -> Result<Relinked, String> {
     let invalid = |error: BinaryReaderError| error.to_string();
     let mut reader = BinaryReader::new(wasm, 0);
     // The magic number and the version, which WAMR checks.
     let mut relinked = reader.read_bytes(8).map_err(invalid)?.to_vec();
     let given = origins.len();
     let mut origins = origins.into_iter();
-    let mut types = None;
+    let mut types = Vec::new();
     let mut names = Vec::new();
     let mut imports = Vec::new();
     while !reader.eof() {
@@ -95,7 +123,7 @@ pub(super) fn relink(wasm: &[u8], origins: Vec<Option<Origin>>) -> Result<Relink
         let id = reader.read_u8().map_err(invalid)?;
         let mut contents = reader.read_reader().map_err(invalid)?;
         match id {
-            TYPE_SECTION => types = Some(contents.clone()),
+            TYPE_SECTION => types = read_types(contents.clone()).map_err(invalid)?,
             IMPORT_SECTION => {
                 let declared = declared(wasm, contents).map_err(invalid)?;
                 let mut section = Vec::new();
@@ -103,25 +131,42 @@ pub(super) fn relink(wasm: &[u8], origins: Vec<Option<Origin>>) -> Result<Relink
                 for import in declared {
                     // One with no value is of a wrong count, which is said
                     // below.
-                    let linked = Linked {
+                    let mut linked = Linked {
                         module: import.module.to_string(),
                         name: import.name.to_string(),
                         kind: import.kind,
-                        origin: origins.next().flatten(),
+                        source: origins.next().flatten().map_or(Source::Host, Source::Cell),
                     };
-                    match &linked.origin {
-                        None => {
-                            if (import.module, import.name) == WASM_TRY
-                                && !is_wasm_try(types.clone(), import.func).map_err(invalid)?
-                            {
-                                return Err(another_type(&linked));
-                            }
-                            write_name(&mut section, import.module.as_bytes());
-                            write_name(&mut section, import.name.as_bytes());
-                        }
-                        Some(origin) => {
+                    let has_type = |params: &[ValType], results: &[ValType]| {
+                        import.func.is_some_and(|index| {
+                            is_function(types.get(index as usize), params, results)
+                        })
+                    };
+                    match &linked.source {
+                        Source::Cell(origin) => {
                             write_name(&mut section, origin.module.as_bytes());
                             write_name(&mut section, origin.export.as_bytes());
+                        }
+                        Source::Host | Source::Language => {
+                            let names = (import.module, import.name);
+                            let given = provided.iter().find(|given| {
+                                (given.module.as_str(), given.name.as_str()) == names
+                            });
+                            let same_type = match given {
+                                Some(given) => has_type(given.params, given.results),
+                                None => {
+                                    names != WASM_TRY || has_type(&WASM_TRY_PARAMS, &[ValType::I32])
+                                }
+                            };
+                            if !same_type {
+                                return Err(another_type(&linked));
+                            }
+                            let module = given.map_or(import.module, |given| &given.registered);
+                            write_name(&mut section, module.as_bytes());
+                            write_name(&mut section, import.name.as_bytes());
+                            if given.is_some() {
+                                linked.source = Source::Language;
+                            }
                         }
                     }
                     section.extend(&wasm[import.ty]);
@@ -228,23 +273,21 @@ fn ty(reader: &mut BinaryReader<'_>) -> Result<(TypeRef, Range<usize>), BinaryRe
     Ok((ty, start..reader.original_position()))
 }
 
-/// Says if the type `index` is that of `env.wasm_try`.
-fn is_wasm_try(
-    types: Option<BinaryReader<'_>>,
-    index: Option<u32>,
-) -> Result<bool, BinaryReaderError> {
-    let (Some(types), Some(index)) = (types, index) else {
-        return Ok(false);
-    };
-    let mut all = Vec::new();
-    for group in TypeSectionReader::new(types)? {
-        all.extend(group?.into_types());
+/// The types of a type section, by their index.
+fn read_types(section: BinaryReader<'_>) -> Result<Vec<SubType>, BinaryReaderError> {
+    let mut types = Vec::new();
+    for group in TypeSectionReader::new(section)? {
+        types.extend(group?.into_types());
     }
-    Ok(all.get(index as usize).is_some_and(|ty| {
+    Ok(types)
+}
+
+/// Says if `ty` is the type of a function with `params` and `results`.
+fn is_function(ty: Option<&SubType>, params: &[ValType], results: &[ValType]) -> bool {
+    ty.is_some_and(|ty| {
         matches!(&ty.composite_type.inner, CompositeInnerType::Func(ty)
-            if ty.params() == [ValType::FUNCREF, ValType::Ref(RefType::ANYREF)]
-                && ty.results() == [ValType::I32])
-    }))
+            if ty.params() == params && ty.results() == results)
+    })
 }
 
 /// The contents of an export section, with the names of [`exported`].
@@ -333,7 +376,7 @@ mod tests {
             .collect();
         let mut values: Vec<Option<Origin>> = origins.iter().cloned().map(Some).collect();
         values.insert(1, None);
-        let relinked = relink(&wasm, values).unwrap();
+        let relinked = relink(&wasm, values, &[]).unwrap();
         let mut expected = imports(&wasm);
         assert_eq!(expected.len(), 6);
         for (i, origin) in [0, 2, 3, 4, 5].into_iter().zip(&origins) {
@@ -355,7 +398,7 @@ mod tests {
     #[test]
     fn a_module_with_no_import_and_no_export_is_the_same() {
         let wasm = wat::parse_str("(module (func))").unwrap();
-        let relinked = relink(&wasm, Vec::new()).unwrap();
+        let relinked = relink(&wasm, Vec::new(), &[]).unwrap();
         assert_eq!(relinked.wasm, wasm);
         assert_eq!(relinked.names, []);
     }
@@ -369,7 +412,7 @@ mod tests {
             );
             wat::parse_str(wat).unwrap()
         };
-        let relinked = relink(&wat("_start", "._start"), Vec::new()).unwrap();
+        let relinked = relink(&wat("_start", "._start"), Vec::new(), &[]).unwrap();
         assert_eq!(relinked.wasm, wat("._start", ".._start"));
     }
 
@@ -389,7 +432,7 @@ mod tests {
         assert_eq!(before.len(), 4);
         let one = origin("one", "e");
         let values = [None, Some(one.clone()), None, Some(one)];
-        let after = imports(&relink(&wasm, values.to_vec()).unwrap().wasm);
+        let after = imports(&relink(&wasm, values.to_vec(), &[]).unwrap().wasm);
         let names: Vec<_> = after
             .iter()
             .map(|(m, n, _)| (m.as_str(), n.as_str()))
@@ -406,12 +449,43 @@ mod tests {
             let wat = format!(
                 r#"(module (import "env" "wasm_try" (func (param {params}) (result i32))))"#
             );
-            relink(&wat::parse_str(wat).unwrap(), vec![None]).map(drop)
+            relink(&wat::parse_str(wat).unwrap(), vec![None], &[]).map(drop)
         };
         assert_eq!(relinked("funcref anyref"), Ok(()));
         assert_eq!(
             relinked("anyref anyref"),
             Err("the import `env.wasm_try` has another type".to_string())
         );
+    }
+
+    #[test]
+    fn a_function_of_the_language_has_a_name_of_its_runtime() {
+        let provided = [Provided {
+            module: "lang".to_string(),
+            name: "f".to_string(),
+            registered: "srepl-7-lang".to_string(),
+            params: &[ValType::I32, ValType::F64],
+            results: &[ValType::I64],
+        }];
+        let relinked = |import: &str| {
+            let wasm = wat::parse_str(format!("(module (import {import}))")).unwrap();
+            relink(&wasm, vec![None], &provided)
+        };
+        let good = relinked(r#""lang" "f" (func (param i32 f64) (result i64))"#).unwrap();
+        assert_eq!(good.imports[0].source, Source::Language);
+        assert_eq!(good.imports[0].module, "lang");
+        let names = &imports(&good.wasm)[0];
+        assert_eq!((names.0.as_str(), names.1.as_str()), ("srepl-7-lang", "f"));
+        let other = relinked(r#""lang" "g" (func)"#).unwrap();
+        assert_eq!(other.imports[0].source, Source::Host);
+        assert_eq!(imports(&other.wasm)[0].0, "lang");
+        for wrong in [
+            r#""lang" "f" (func (param i32 f64))"#,
+            r#""lang" "f" (func (param i32 i64) (result i64))"#,
+            r#""lang" "f" (global i32)"#,
+        ] {
+            let error = relinked(wrong).unwrap_err();
+            assert_eq!(error, "the import `lang.f` has another type", "{wrong}");
+        }
     }
 }

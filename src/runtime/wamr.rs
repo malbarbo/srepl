@@ -9,10 +9,11 @@
 //! ask.
 #![expect(unsafe_code, reason = "the functions of WAMR are C functions")]
 
+mod host_function;
 mod relink;
 
-use std::cell::RefCell;
-use std::collections::HashMap;
+use std::cell::{RefCell, RefMut};
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::fmt;
 use std::fs::File;
@@ -20,13 +21,16 @@ use std::io;
 use std::os::fd::{AsFd, AsRawFd};
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use wasmparser::{BinaryReader, Name, NameSectionReader};
 
 use super::{Frame, Import, Runtime, Trap, TrapKind, Why, ctrl_c};
-use relink::{Kind, Linked, Origin, Relinked, another_type, exported, relink};
+use host_function::HostCall;
+pub use host_function::{Exit, HostFunction, HostResult, Number, Params};
+use relink::{Kind, Linked, Origin, Provided, Relinked, Source, another_type, exported, relink};
 
 /// How a [`Wamr`] is configured.
 #[derive(Debug)]
@@ -120,12 +124,21 @@ impl fmt::Display for StartError {
 impl std::error::Error for StartError {}
 
 /// The modules of a session, in instances of WAMR that share one heap and one
-/// state of WASI, and that go together.
-pub struct Wamr {
+/// state of WASI, and that go together. `T` is the state that the functions of
+/// the language see.
+pub struct Wamr<T: 'static = ()> {
     /// Every module that WAMR has, also of a cell that failed after it could
     /// leave a function in an earlier one. The first is empty, and its instance
     /// owns what the others share.
     modules: Vec<LoadedModule>,
+    /// The name section of each module.
+    name_sections: Rc<NameSections>,
+    state: Rc<RefCell<T>>,
+    /// The functions of the language, for the imports of the cells.
+    provided: Vec<Provided>,
+    /// What WAMR has of them. It goes after `modules`, which `drop` empties.
+    _registered: Vec<Registered>,
+    overflow: Option<Rc<OverflowHook>>,
     session: u64,
     max_wasm_stack: u32,
     start_stack: u32,
@@ -155,14 +168,57 @@ pub struct Export {
     name: CString,
 }
 
+/// What gets each stack overflow that `env.wasm_try` catches.
+type OverflowHook = dyn Fn(&Trap) -> Result<(), Exit>;
+
+/// The contents of the name section of each module, or nothing.
+type NameSections = RefCell<HashMap<*mut Module, Vec<u8>>>;
+
 impl Wamr {
-    /// A runtime with no cells.
+    /// A runtime with no cells, which give them the functions of srepl and those
+    /// of the options.
     pub fn new(options: Options) -> Result<Wamr, StartError> {
+        Wamr::start_with((), options, Vec::new(), |_| None)
+    }
+}
+
+impl<T: 'static> Wamr<T> {
+    /// A runtime with no cells, which also have `functions`, before the ones of
+    /// srepl and of WASI with the same names. `overflow` gets each stack
+    /// overflow that `env.wasm_try` catches, and its `Err` ends the cell.
+    pub fn with_host(
+        state: T,
+        options: Options,
+        functions: Vec<HostFunction<T>>,
+        overflow: impl Fn(&mut T, &Trap) -> Result<(), Exit> + 'static,
+    ) -> Result<Wamr<T>, StartError> {
+        Wamr::start_with(state, options, functions, |state| {
+            let state = state.clone();
+            Some(Rc::new(move |trap: &Trap| {
+                overflow(&mut state.borrow_mut(), trap)
+            }))
+        })
+    }
+
+    fn start_with(
+        state: T,
+        options: Options,
+        functions: Vec<HostFunction<T>>,
+        overflow: impl FnOnce(&Rc<RefCell<T>>) -> Option<Rc<OverflowHook>>,
+    ) -> Result<Wamr<T>, StartError> {
         static SESSIONS: AtomicU64 = AtomicU64::new(0);
         init()?;
+        let session = SESSIONS.fetch_add(1, Ordering::Relaxed);
+        let state = Rc::new(RefCell::new(state));
+        let (provided, registered) = register_functions(session, functions, &state)?;
         let mut wamr = Wamr {
             modules: Vec::new(),
-            session: SESSIONS.fetch_add(1, Ordering::Relaxed),
+            name_sections: Rc::default(),
+            overflow: overflow(&state),
+            state,
+            provided,
+            _registered: registered,
+            session,
             max_wasm_stack: options.max_wasm_stack,
             stop: Arc::new(AtomicBool::new(false)),
             running: Arc::default(),
@@ -192,6 +248,11 @@ impl Wamr {
         };
         wamr.modules[0].instance = Some(instance);
         Ok(wamr)
+    }
+
+    /// The state that the functions of the language see.
+    pub fn state_mut(&mut self) -> RefMut<'_, T> {
+        self.state.borrow_mut()
     }
 
     /// From now on a Ctrl-C stops the code of this runtime, and of no other,
@@ -235,10 +296,12 @@ impl Wamr {
 
     /// Runs `f`, which runs code of the cells: what it returns, and what the
     /// functions of the host kept.
-    fn running<T>(&self, f: impl FnOnce() -> T) -> (T, State) {
+    fn running<R>(&self, f: impl FnOnce() -> R) -> (R, State) {
         STATE.set(Some(State {
             stop: self.stop.clone(),
             running: self.running.clone(),
+            overflow: self.overflow.clone(),
+            name_sections: self.name_sections.clone(),
             interrupted: false,
             exit: None,
             calls: Vec::new(),
@@ -271,34 +334,33 @@ impl Wamr {
         Why::Trap(Trap {
             kind,
             message: exception,
-            frames: self.frames(&state.calls),
+            frames: frames(&self.name_sections.borrow(), &state.calls),
         })
-    }
-
-    fn frames(&self, calls: &[Call]) -> Vec<Frame> {
-        let modules: HashMap<*mut Module, &LoadedModule> =
-            self.modules.iter().map(|m| (m.module, m)).collect();
-        let mut names = HashMap::new();
-        calls
-            .iter()
-            .filter_map(|call| {
-                let module = modules.get(&call.module)?;
-                let names = names
-                    .entry(call.module)
-                    .or_insert_with(|| Names::read(&module.names));
-                Some(Frame {
-                    module: names.module.clone(),
-                    func: names.funcs.get(&call.func).cloned(),
-                    index: Some(call.func),
-                    // The interpreter runs a code of its own.
-                    offset: None,
-                })
-            })
-            .collect()
     }
 }
 
-impl Drop for Wamr {
+/// The frames of `calls`.
+fn frames(sections: &HashMap<*mut Module, Vec<u8>>, calls: &[Call]) -> Vec<Frame> {
+    let mut names = HashMap::new();
+    calls
+        .iter()
+        .filter_map(|call| {
+            let section = sections.get(&call.module)?;
+            let names = names
+                .entry(call.module)
+                .or_insert_with(|| Names::read(section));
+            Some(Frame {
+                module: names.module.clone(),
+                func: names.funcs.get(&call.func).cloned(),
+                index: Some(call.func),
+                // The interpreter runs a code of its own.
+                offset: None,
+            })
+        })
+        .collect()
+}
+
+impl<T> Drop for Wamr<T> {
     fn drop(&mut self) {
         if let Some(first) = self.modules.first().and_then(|module| module.instance) {
             // SAFETY: the instance is alive, and no code of it runs. The others
@@ -310,7 +372,7 @@ impl Drop for Wamr {
     }
 }
 
-impl Runtime for Wamr {
+impl<T: 'static> Runtime for Wamr<T> {
     type Instance = CellId;
     type Export = Export;
 
@@ -332,7 +394,8 @@ impl Runtime for Wamr {
                 }
             })
             .collect();
-        let relinked = relink(wasm, origins).map_err(Why::Broken)?;
+        let mut relinked = relink(wasm, origins, &self.provided).map_err(Why::Broken)?;
+        let names = std::mem::take(&mut relinked.names);
         host_has(&relinked.imports, self.has_wasi)?;
         let index = self.modules.len();
         let (loaded, links) = LoadedModule::load(relinked, &self.name(index))?;
@@ -347,6 +410,7 @@ impl Runtime for Wamr {
         self.stopped_before()?;
         // From here on the module stays, also if it fails.
         self.modules.push(loaded);
+        self.name_sections.borrow_mut().insert(module, names);
         let (result, state) = self.running(|| args.instantiate(module));
         let instance = result.map_err(|error| match Failure::of(&error, &links) {
             Failure::Ran(exception) => self.stopped(exception, state),
@@ -481,6 +545,8 @@ const STRUCK: &CStr = c"stopped";
 struct State {
     stop: Arc<AtomicBool>,
     running: Arc<Running>,
+    overflow: Option<Rc<OverflowHook>>,
+    name_sections: Rc<NameSections>,
     /// A cell was told of a Stop.
     interrupted: bool,
     /// The code that a cell gave to `proc_exit`.
@@ -490,6 +556,21 @@ struct State {
     /// `calls` are of a trap, which ends all the code, so the calls that fail
     /// after it have less to tell.
     settled: bool,
+}
+
+impl State {
+    /// Gives the stack overflow `exception`, which `env.wasm_try` caught, to the
+    /// language.
+    fn caught(&self, exception: String) -> Result<(), Exit> {
+        let Some(overflow) = &self.overflow else {
+            return Ok(());
+        };
+        overflow(&Trap {
+            kind: TrapKind::StackOverflow,
+            message: exception,
+            frames: frames(&self.name_sections.borrow(), &self.calls),
+        })
+    }
 }
 
 /// A call that was running, by the module and the index of its function.
@@ -564,6 +645,152 @@ fn register(
     unsafe { wasm_runtime_register_natives(module.as_ptr(), symbol, 1) }
 }
 
+/// Holds the list that WAMR has of the functions of the host, which the load of
+/// a module reads. It has no lock of its own.
+fn registry() -> MutexGuard<'static, ()> {
+    static REGISTRY: Mutex<()> = Mutex::new(());
+    REGISTRY.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The functions of a language that WAMR knows by one name of a module. WAMR
+/// keeps pointers to all that is here until it goes.
+struct Registered {
+    module: CString,
+    symbols: Box<[NativeSymbol]>,
+    _names: Vec<CString>,
+    _functions: Box<[Attachment]>,
+}
+
+impl Drop for Registered {
+    fn drop(&mut self) {
+        let _registry = registry();
+        // SAFETY: the two are those of the registration, and no module that
+        // imports them is loaded.
+        unsafe { wasm_runtime_unregister_natives(self.module.as_ptr(), self.symbols.as_mut_ptr()) };
+    }
+}
+
+/// What WAMR gives back when a cell calls a function of the language.
+struct Attachment {
+    call: HostCall,
+    /// How many numbers it takes and returns, whichever is more.
+    slots: usize,
+}
+
+/// Gives `functions`, over `state`, to WAMR, under names of the session.
+fn register_functions<T: 'static>(
+    session: u64,
+    functions: Vec<HostFunction<T>>,
+    state: &Rc<RefCell<T>>,
+) -> Result<(Vec<Provided>, Vec<Registered>), StartError> {
+    let text = |text: &str| CString::new(text).map_err(|e| StartError(e.to_string()));
+    let mut provided: Vec<Provided> = Vec::new();
+    let mut modules: BTreeMap<String, Vec<(CString, Attachment)>> = BTreeMap::new();
+    for function in functions {
+        let given = Provided {
+            registered: format!("srepl-{session}-host-{}", function.module),
+            module: function.module.clone(),
+            name: function.name.clone(),
+            params: function.params,
+            results: function.results,
+        };
+        if provided
+            .iter()
+            .any(|other| (&other.module, &other.name) == (&given.module, &given.name))
+        {
+            let message = format!("two functions `{}.{}`", given.module, given.name);
+            return Err(StartError(message));
+        }
+        let attachment = Attachment {
+            slots: given.params.len().max(given.results.len()),
+            call: function.bind(state.clone()),
+        };
+        modules
+            .entry(given.registered.clone())
+            .or_default()
+            .push((text(&given.name)?, attachment));
+        provided.push(given);
+    }
+    let mut registered = Vec::new();
+    for (module, functions) in modules {
+        let module = text(&module)?;
+        let (names, functions): (Vec<_>, Vec<_>) = functions.into_iter().unzip();
+        let functions = functions.into_boxed_slice();
+        let mut symbols: Box<[NativeSymbol]> = names
+            .iter()
+            .zip(&functions)
+            .map(|(name, function)| NativeSymbol {
+                symbol: name.as_ptr(),
+                function: call_language as *mut c_void,
+                // `relink` checked the type.
+                signature: null(),
+                attachment: std::ptr::from_ref::<Attachment>(function).cast_mut().cast(),
+            })
+            .collect();
+        let _registry = registry();
+        // SAFETY: WAMR has started, and what it keeps a pointer to lives in the
+        // `Registered` until the end of the registration.
+        let done = unsafe {
+            wasm_runtime_register_natives_raw(
+                module.as_ptr(),
+                symbols.as_mut_ptr(),
+                symbols.len() as u32,
+            )
+        };
+        if !done {
+            return Err(StartError("no memory".to_string()));
+        }
+        registered.push(Registered {
+            module,
+            symbols,
+            _names: names,
+            _functions: functions,
+        });
+    }
+    Ok((provided, registered))
+}
+
+/// Calls the function of the language that the cell imports, with its arguments
+/// in `slots`, where the result goes.
+extern "C" fn call_language(env: *mut ExecEnv, slots: *mut u64) {
+    // SAFETY: WAMR gives the `ExecEnv` of the call, whose instance is alive, the
+    // attachment of the registration, which lives as long as the module, and 16
+    // slots or more. The memory does not move or grow before the function
+    // returns, since only the cells grow it, and nothing else refers to it.
+    let result = unsafe {
+        let function = &*wasm_runtime_get_function_attachment(env).cast::<Attachment>();
+        let slots = std::slice::from_raw_parts_mut(slots, function.slots);
+        function.call.call(memory(env), slots)
+    };
+    if let Err(exit) = result {
+        proc_exit(env, exit.0);
+    }
+}
+
+/// The memory that the instance of `env` exports as `memory`, or an empty one.
+///
+/// # Safety
+///
+/// `env` is that of the call that runs, and nothing else uses the memory while
+/// the slice lives.
+unsafe fn memory<'a>(env: *mut ExecEnv) -> &'a mut [u8] {
+    // SAFETY: the instance of the `ExecEnv` is alive, and the base and the size
+    // are those of its memory.
+    unsafe {
+        let instance = wasm_runtime_get_module_inst(env);
+        let memory = wasm_runtime_lookup_memory(instance, c"memory".as_ptr());
+        if memory.is_null() {
+            return &mut [];
+        }
+        let size = wasm_memory_get_cur_page_count(memory) * wasm_memory_get_bytes_per_page(memory);
+        let base = wasm_memory_get_base_address(memory);
+        if base.is_null() {
+            return &mut [];
+        }
+        std::slice::from_raw_parts_mut(base, size as usize)
+    }
+}
+
 /// The functions of the host that are not of the WASI of WAMR.
 const OF_SREPL: [(&str, &str); 3] = [
     ("env", "check_interrupt"),
@@ -574,7 +801,7 @@ const OF_SREPL: [(&str, &str); 3] = [
 /// Refuses an import that the host was asked for and does not have. WAMR would
 /// run the cell until it called it.
 fn host_has(imports: &[Linked], has_wasi: bool) -> Result<(), Why> {
-    for import in imports.iter().filter(|import| import.origin.is_none()) {
+    for import in imports.iter().filter(|i| i.source == Source::Host) {
         let of_srepl = (import.module.as_str(), import.name.as_str());
         let has = import.kind == Kind::Func
             && (has_wasi || OF_SREPL.contains(&of_srepl))
@@ -584,10 +811,11 @@ fn host_has(imports: &[Linked], has_wasi: bool) -> Result<(), Why> {
                 CString::new(import.module.as_str()),
                 CString::new(import.name.as_str()),
             ) {
-                // SAFETY: WAMR has started, and only reads the names.
-                (Ok(module), Ok(name)) => unsafe {
-                    wasm_runtime_is_import_func_linked(module.as_ptr(), name.as_ptr())
-                },
+                (Ok(module), Ok(name)) => {
+                    let _registry = registry();
+                    // SAFETY: WAMR has started, and only reads the names.
+                    unsafe { wasm_runtime_is_import_func_linked(module.as_ptr(), name.as_ptr()) }
+                }
                 _ => false,
             };
         if !has {
@@ -630,8 +858,6 @@ struct LoadedModule {
     /// `None` if it failed, or did not start yet.
     instance: Option<*mut Instance>,
     _bytes: Vec<u8>,
-    /// The contents of the name section, or nothing.
-    names: Vec<u8>,
 }
 
 impl LoadedModule {
@@ -641,6 +867,7 @@ impl LoadedModule {
         let mut error = ErrorText::new();
         let size =
             u32::try_from(bytes.len()).map_err(|_| Why::Broken("the cell is too large".into()))?;
+        let registry = registry();
         // SAFETY: `bytes` and `error` have the sizes given, and `bytes` lives in
         // the module until it is unloaded.
         let module = unsafe {
@@ -651,6 +878,7 @@ impl LoadedModule {
                 ErrorText::SIZE,
             )
         };
+        drop(registry);
         let failed = |error: &ErrorText| match Failure::of(&error.text(), &relinked.imports) {
             Failure::Ran(message) | Failure::NotLinked(message) => Why::Broken(message),
             Failure::NoMemory(message) => Why::Full(message),
@@ -671,7 +899,6 @@ impl LoadedModule {
             module,
             instance: None,
             _bytes: bytes,
-            names: relinked.names,
         };
         Ok((loaded, relinked.imports))
     }
@@ -873,7 +1100,7 @@ impl Failure {
         if let Some(what) = text.strip_prefix("failed to link import ") {
             // The names of WAMR, which cuts a long one.
             let import = imports.iter().find(|import| {
-                import.origin.as_ref().is_some_and(|origin| {
+                matches!(&import.source, Source::Cell(origin) if {
                     let kind = match import.kind {
                         Kind::Func => "function",
                         Kind::Table => "table",
@@ -1001,6 +1228,10 @@ extern "C" fn wasm_try(env: *mut ExecEnv, f: *mut c_void, x: *mut c_void) -> i32
                 wasm_cluster_set_exception(env, STRUCK.as_ptr());
                 return 0;
             }
+            if let Err(exit) = with_state(|state| state.caught(exception)) {
+                proc_exit(env, exit.0);
+                return 0;
+            }
             return 1;
         }
         // The cell can still catch an exception that it threw.
@@ -1074,7 +1305,7 @@ macro_rules! opaque {
         })*
     };
 }
-opaque!(Module Instance ExecEnv Function FuncType InstantiationArgs);
+opaque!(Module Instance ExecEnv Function Memory FuncType InstantiationArgs);
 
 /// `NativeSymbol` of `lib_export.h`.
 #[repr(C)]
@@ -1135,6 +1366,17 @@ unsafe extern "C" {
         symbols: *mut NativeSymbol,
         count: u32,
     ) -> bool;
+    fn wasm_runtime_register_natives_raw(
+        module: *const c_char,
+        symbols: *mut NativeSymbol,
+        count: u32,
+    ) -> bool;
+    fn wasm_runtime_unregister_natives(module: *const c_char, symbols: *mut NativeSymbol) -> bool;
+    fn wasm_runtime_get_function_attachment(env: *mut ExecEnv) -> *mut c_void;
+    fn wasm_runtime_lookup_memory(instance: *mut Instance, name: *const c_char) -> *mut Memory;
+    fn wasm_memory_get_base_address(memory: *mut Memory) -> *mut u8;
+    fn wasm_memory_get_cur_page_count(memory: *mut Memory) -> u64;
+    fn wasm_memory_get_bytes_per_page(memory: *mut Memory) -> u64;
     fn wasm_runtime_is_import_func_linked(module: *const c_char, name: *const c_char) -> bool;
 
     fn wasm_runtime_load(
@@ -1527,7 +1769,7 @@ mod tests {
             module: "repl".to_string(),
             name: name.to_string(),
             kind: Kind::Global,
-            origin: Some(Origin {
+            source: Source::Cell(Origin {
                 module: "srepl-0-1".to_string(),
                 export: CString::new(export).unwrap(),
             }),
@@ -1771,5 +2013,248 @@ mod tests {
         };
         assert_eq!(trap(start(64 << 10)).kind, TrapKind::StackOverflow);
         assert_eq!(start(1 << 20), Ok(()));
+    }
+
+    /// What the functions of [`host`] wrote.
+    #[derive(Default)]
+    struct Log {
+        texts: Vec<String>,
+        overflows: Vec<Trap>,
+    }
+
+    /// A runtime with `log.text`, which reads the memory of the cell that
+    /// imports it, and `log.end`, which ends the cell. `name` comes first in each
+    /// text.
+    fn host(name: &'static str) -> Wamr<Log> {
+        let text = move |memory: &mut [u8], log: &mut Log, (start, size): (i32, i32)| {
+            let bytes = memory.get(start as usize..(start + size) as usize);
+            let text = bytes.map_or("no memory".into(), String::from_utf8_lossy);
+            log.texts.push(format!("{name}{text}"));
+            Ok(size)
+        };
+        let end = |_: &mut [u8], _: &mut Log, (code,): (i32,)| Err::<(), _>(Exit(code));
+        let functions = vec![
+            HostFunction::new("log", "text", text),
+            HostFunction::new("log", "end", end),
+        ];
+        let overflow = |log: &mut Log, trap: &Trap| {
+            log.overflows.push(trap.clone());
+            // The second one ends the cell.
+            if log.overflows.len() < 2 {
+                Ok(())
+            } else {
+                Err(Exit(9))
+            }
+        };
+        let mut runtime =
+            Wamr::with_host(Log::default(), Options::default(), functions, overflow).unwrap();
+        runtime.start();
+        runtime
+    }
+
+    /// Instantiates `wat` and gives its exports of `names`.
+    fn cell<T>(
+        runtime: &mut Wamr<T>,
+        wat: &str,
+        imports: &[Import<'_, Export>],
+        names: &[&str],
+    ) -> Vec<Export> {
+        let cell = runtime.instantiate(&wat::parse_str(wat).unwrap(), imports);
+        let cell = cell.unwrap();
+        let export = |name: &&str| runtime.export(&cell, name).unwrap();
+        names.iter().map(export).collect()
+    }
+
+    const TEXT: &str = r#"(import "log" "text" (func $text (param i32 i32) (result i32)))"#;
+
+    #[test]
+    fn a_function_of_the_language_sees_the_memory_of_the_cell_that_imports_it() {
+        let mut runtime = host("");
+        // It exports the function that it imports, a function that calls it, and
+        // a reference to each.
+        let first = format!(
+            r#"(module {TEXT} (memory (export "memory") 1) (data (i32.const 8) "first")
+                (func $call (export "call") (param i32 i32) (result i32)
+                    (call $text (local.get 0) (local.get 1)))
+                (table (export "table") funcref (elem $text $call)))"#
+        );
+        let first = cell(&mut runtime, &first, &[Import::Host], &["call", "table"]);
+        let second = format!(
+            r#"(module {TEXT} (type $f (func (param i32 i32) (result i32)))
+                (import "repl" "call" (func $call (type $f)))
+                (import "repl" "table" (table 2 funcref))
+                (memory (export "memory") 1) (data (i32.const 8) "other")
+                (func $by_table (param i32) (result i32)
+                    (call_indirect (type $f) (i32.const 8) (i32.const 5) (local.get 0)))
+                (func $by_reference (param i32) (result i32)
+                    (call_ref $f (i32.const 8) (i32.const 5)
+                        (ref.cast (ref $f) (table.get (local.get 0)))))
+                (func (export "run")
+                    (if (i32.ne (call $text (i32.const 8) (i32.const 5)) (i32.const 5))
+                        (then unreachable))
+                    (drop (call $call (i32.const 8) (i32.const 5)))
+                    (drop (call $by_table (i32.const 0))) (drop (call $by_table (i32.const 1)))
+                    (drop (call $by_reference (i32.const 0)))
+                    (drop (call $by_reference (i32.const 1)))))"#
+        );
+        let imports = [
+            Import::Host,
+            Import::Export(&first[0]),
+            Import::Export(&first[1]),
+        ];
+        let second = cell(&mut runtime, &second, &imports, &["run"]);
+        assert_eq!(runtime.call(&second[0]), Ok(()));
+        let texts = ["other", "first", "first", "first", "first", "first"];
+        assert_eq!(runtime.state_mut().texts, texts);
+    }
+
+    #[test]
+    fn a_function_of_the_language_runs_in_a_start_function_and_without_a_memory() {
+        let mut runtime = host("");
+        let wat = format!(
+            r#"(module {TEXT} (func $start (drop (call $text (i32.const 0) (i32.const 1))))
+                (start $start))"#
+        );
+        cell(&mut runtime, &wat, &[Import::Host], &[]);
+        assert_eq!(runtime.state_mut().texts, ["no memory"]);
+    }
+
+    #[test]
+    fn an_exit_of_a_function_ends_the_cell() {
+        let mut runtime = host("");
+        let wat = r#"(module (import "log" "end" (func $end (param i32)))
+            (func (export "run") (block $b (try_table (catch_all $b) (call $end (i32.const 4))))
+                unreachable))"#;
+        let run = cell(&mut runtime, wat, &[Import::Host], &["run"]);
+        for _ in 0..2 {
+            assert_eq!(runtime.call(&run[0]), Err(Why::Exit(4)));
+        }
+    }
+
+    #[test]
+    fn every_type_of_number_goes_and_comes_back() {
+        type All = (i32, i64, f32, f64, i64, i32, f64, f32);
+        const ALL: All = (-2, i64::MIN + 3, -0.5, 1e300, -7, i32::MIN, -0.0, 2.5);
+        let check = |_: &mut [u8], (): &mut (), all: All| {
+            assert_eq!(all, ALL);
+            assert!(all.6.is_sign_negative());
+            Ok(all.1)
+        };
+        let functions = vec![
+            HostFunction::new("m", "check", check),
+            HostFunction::new("m", "i32", |_, _, ()| Ok(-2)),
+            HostFunction::new("m", "f32", |_, _, ()| Ok(-0.5f32)),
+            HostFunction::new("m", "f64", |_, _, ()| Ok(1e300)),
+        ];
+        let mut runtime =
+            Wamr::with_host((), Options::default(), functions, |(), _| Ok(())).unwrap();
+        runtime.start();
+        let wat = r#"(module
+            (import "m" "check" (func $check (param i32 i64 f32 f64 i64 i32 f64 f32) (result i64)))
+            (import "m" "i32" (func $i32 (result i32))) (import "m" "f32" (func $f32 (result f32)))
+            (import "m" "f64" (func $f64 (result f64)))
+            (func (export "run") (if (i64.ne (i64.const 0x8000000000000003)
+                (call $check (call $i32) (i64.const 0x8000000000000003) (call $f32) (call $f64)
+                    (i64.const -7) (i32.const 0x80000000) (f64.const -0) (f32.const 2.5)))
+                (then unreachable))))"#;
+        let run = cell(&mut runtime, wat, &vec![Import::Host; 4], &["run"]);
+        assert_eq!(runtime.call(&run[0]), Ok(()));
+    }
+
+    #[test]
+    fn a_function_of_the_language_comes_before_that_of_srepl() {
+        let functions = vec![HostFunction::new(
+            "env",
+            "check_interrupt",
+            |_, count: &mut i32, ()| {
+                *count += 1;
+                Ok(*count)
+            },
+        )];
+        let options = Options::default();
+        let mut runtime = Wamr::with_host(5, options, functions, |_, _| Ok(())).unwrap();
+        runtime.start();
+        let wat = r#"(module (import "env" "check_interrupt" (func $f (result i32)))
+            (func (export "run") (if (i32.ne (call $f) (i32.const 6)) (then unreachable))))"#;
+        let run = cell(&mut runtime, wat, &[Import::Host], &["run"]);
+        assert_eq!(runtime.call(&run[0]), Ok(()));
+        assert_eq!(*runtime.state_mut(), 6);
+    }
+
+    #[test]
+    fn two_functions_with_one_name_are_refused() {
+        let function = || HostFunction::new("m", "f", |_, (): &mut (), ()| Ok(()));
+        let functions = vec![function(), function()];
+        let error = Wamr::with_host((), Options::default(), functions, |(), _| Ok(()));
+        let error = error.map(drop).unwrap_err().to_string();
+        assert!(error.contains("two functions `m.f`"), "{error}");
+    }
+
+    #[test]
+    fn each_runtime_has_functions_of_its_own() {
+        let threads = ["one ", "two "].map(|name| {
+            thread::spawn(move || {
+                for _ in 0..200 {
+                    let mut runtime = host(name);
+                    // Another one with the same names, that goes first.
+                    let mut other = host("other ");
+                    let wat = format!(
+                        r#"(module {TEXT} (memory (export "memory") 1) (data (i32.const 0) "x")
+                            (func (export "run") (drop (call $text (i32.const 0) (i32.const 1)))))"#
+                    );
+                    let run = cell(&mut runtime, &wat, &[Import::Host], &["run"]);
+                    let of_other = cell(&mut other, &wat, &[Import::Host], &["run"]);
+                    assert_eq!(other.call(&of_other[0]), Ok(()));
+                    assert_eq!(other.state_mut().texts, ["other x"]);
+                    drop(other);
+                    assert_eq!(runtime.call(&run[0]), Ok(()));
+                    assert_eq!(runtime.state_mut().texts, [format!("{name}x")]);
+                }
+            })
+        });
+        for thread in threads {
+            thread.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn the_language_gets_the_overflow_that_wasm_try_catches() {
+        let mut runtime = host("");
+        let wat = r#"(module $m
+            (import "env" "wasm_try" (func $try (param funcref anyref) (result i32)))
+            (elem declare func $f)
+            (func $f (param anyref) (call $f (local.get 0)) (call $f (local.get 0)))
+            (func (export "run")
+                (if (i32.ne (call $try (ref.func $f) (ref.null any)) (i32.const 1))
+                    (then unreachable))
+                (drop (call $try (ref.func $f) (ref.null any))) unreachable))"#;
+        let run = cell(&mut runtime, wat, &[Import::Host], &["run"]);
+        assert_eq!(runtime.call(&run[0]), Err(Why::Exit(9)));
+        let overflows = &runtime.state_mut().overflows;
+        assert_eq!(overflows.len(), 2);
+        for trap in overflows {
+            assert_eq!(trap.kind, TrapKind::StackOverflow);
+            assert_eq!(trap.frames.len(), MAX_FRAMES);
+            let frame = &trap.frames[0];
+            assert_eq!(frame.module.as_deref(), Some("m"));
+            assert_eq!((frame.func.as_deref(), frame.index), (Some("f"), Some(1)));
+        }
+    }
+
+    #[test]
+    fn a_closure_that_throws_the_tag_of_its_cell_is_caught_in_a_later_one() {
+        let mut runtime = with(options());
+        let first = r#"(module (tag $e (export "e") (param i32)) (table (export "t") funcref (elem $f))
+            (memory (export "memory") 1) (data (i32.const 0) "\05")
+            (func $f (throw $e (i32.load (i32.const 0)))))"#;
+        let first = cell(&mut runtime, first, &[], &["e", "t"]);
+        let second = r#"(module (import "repl" "e" (tag $e (param i32)))
+            (import "repl" "t" (table 1 funcref)) (memory (export "memory") 1)
+            (func (export "run") (block $b (result i32)
+                    (try_table (catch $e $b) (call_indirect (i32.const 0))) (i32.const 0))
+                (if (i32.ne (i32.const 5)) (then unreachable))))"#;
+        let imports = [Import::Export(&first[0]), Import::Export(&first[1])];
+        let run = cell(&mut runtime, second, &imports, &["run"]);
+        assert_eq!(runtime.call(&run[0]), Ok(()));
     }
 }
