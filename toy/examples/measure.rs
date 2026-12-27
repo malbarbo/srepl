@@ -1,14 +1,17 @@
-//! Measures a session on wasmtime: the time of an input, from its text to the
+//! Measures a session on wasmtime or on WAMR: the time of an input, from its text to the
 //! end of its cell, the memory of a session of many, and garbage with cycles.
 //!
-//! `cargo run --release -p toy --example measure -- drc|copying`
+//! `cargo run --release -p toy --features wamr --example measure -- drc|copying|wamr`
+//!
+//! The first two are the collectors of wasmtime.
 
 use std::error::Error;
+use std::fs::File;
 use std::time::{Duration, Instant};
 
 use srepl::runtime::native::wasmtime_wasi::WasiCtxBuilder;
 use srepl::runtime::native::{Collector, Options, Wasmtime};
-use srepl::runtime::{Import, Runtime};
+use srepl::runtime::{Import, Runtime, wamr};
 use srepl::session::{Cell, Ended, Session};
 use toy::repl::Toy;
 use wasm_encoder::{
@@ -20,14 +23,14 @@ use wasm_encoder::{
 const INPUTS: &str = include_str!("measure.txt");
 
 /// Counts the time of the instantiations, which has that of the compilation.
-struct Timed {
-    inner: Wasmtime,
+struct Timed<R> {
+    inner: R,
     instantiate: Duration,
 }
 
-impl Runtime for &mut Timed {
-    type Instance = <Wasmtime as Runtime>::Instance;
-    type Export = <Wasmtime as Runtime>::Export;
+impl<R: Runtime> Runtime for &mut Timed<R> {
+    type Instance = R::Instance;
+    type Export = R::Export;
 
     fn start(&mut self) {
         self.inner.start();
@@ -62,21 +65,37 @@ fn resident() -> Result<usize, Box<dyn Error>> {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let mut args = std::env::args().skip(1);
-    let collector = match args.next().as_deref() {
-        Some("drc") => Collector::Drc,
-        Some("copying") => Collector::Copying,
-        _ => return Err("the collector is `drc` or `copying`".into()),
+    let wasmtime = |collector| {
+        move || {
+            let options = Options {
+                collector,
+                ..Options::default()
+            };
+            Ok(Wasmtime::new(WasiCtxBuilder::new().build_p1(), options)?)
+        }
     };
-    let count = 1000;
+    match std::env::args().nth(1).as_deref() {
+        Some("drc") => measure(wasmtime(Collector::Drc)),
+        Some("copying") => measure(wasmtime(Collector::Copying)),
+        // What the cells write goes nowhere, as on wasmtime.
+        Some("wamr") => measure(|| {
+            let options = wamr::Options {
+                stdout: File::options().write(true).open("/dev/null")?,
+                ..wamr::Options::inherit_stdio()?
+            };
+            Ok(wamr::Wamr::new(options)?)
+        }),
+        _ => Err("the runtime is `drc`, `copying` or `wamr`".into()),
+    }
+}
 
-    let options = Options {
-        collector,
-        ..Options::default()
-    };
+fn measure<R: Runtime>(
+    runtime: impl Fn() -> Result<R, Box<dyn Error>>,
+) -> Result<(), Box<dyn Error>> {
+    let count = 1000;
     let start = Instant::now();
     let mut timed = Timed {
-        inner: Wasmtime::new(WasiCtxBuilder::new().build_p1(), options)?,
+        inner: runtime()?,
         instantiate: Duration::ZERO,
     };
     let mut toy = Toy::new(&mut timed)?;
@@ -103,7 +122,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("memory: {memory} KiB, {} KiB each", memory / count);
 
     for objects in [1_000_000, 10_000_000, 100_000_000] {
-        let mut session = Session::new(Wasmtime::new(WasiCtxBuilder::new().build_p1(), options)?);
+        let mut session = Session::new(runtime()?);
         let ended = match session.run(&[cycles(objects)]) {
             Ended::Returned(time) => format!("{time:?}"),
             Ended::Stopped { why, .. } => format!("stopped: {why}"),

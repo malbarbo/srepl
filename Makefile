@@ -32,13 +32,14 @@ test-web: import-map
 	TOY_LISTS=$(TARGET_DIR)/lists.json \
 	deno test $(DENO_FLAGS) --allow-read --allow-env toy/web
 
-# The time and the memory of a session, on wasmtime, in Deno and, if CHROMIUM
+# The time and the memory of a session, on wasmtime, on WAMR, in Deno and, if CHROMIUM
 # names a browser, in a page.
 measure: import-map
 	cargo build -q --release -p toy --no-default-features --target $(WASM_TARGET)
-	cargo build -q --release -p toy --example measure
-	cargo run -q --release -p toy --example measure -- drc
-	cargo run -q --release -p toy --example measure -- copying
+	cargo build -q --release -p toy --features wamr --example measure
+	cargo run -q --release -p toy --features wamr --example measure -- drc
+	cargo run -q --release -p toy --features wamr --example measure -- copying
+	cargo run -q --release -p toy --features wamr --example measure -- wamr
 	TOY_WASM=$(TARGET_DIR)/$(WASM_TARGET)/release/toy.wasm IMPORT_MAP=$(IMPORT_MAP) \
 	deno run $(DENO_FLAGS) -A toy/web/measure.ts
 

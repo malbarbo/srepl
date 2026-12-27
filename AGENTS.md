@@ -285,9 +285,9 @@ it modules and names.
 - `make test-web` runs the toy in Deno. It takes a few seconds after a build of
   its own. Run it after a change to the runtime, the session or the toy, and at
   the end of a plan.
-- `make measure` shows the time and the memory of a session on wasmtime, in
-  Deno and, if `CHROMIUM` names a browser, in a page. The time changes a lot
-  with the load of the machine.
+- `make measure` shows the time and the memory of a session on wasmtime, on
+  WAMR, in Deno and, if `CHROMIUM` names a browser, in a page. The time changes
+  a lot with the load of the machine.
 - `make coverage` runs them again and fails under the minimum line coverage,
   which is 80%.
 
