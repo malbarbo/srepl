@@ -29,8 +29,8 @@ pub use functions::{CellFunction, Memory};
 #[doc(hidden)]
 pub use functions::{guard, run_function};
 
-use super::{Frame, Import, Runtime, Trap, TrapKind, Why};
-use functions::{import_names, is_memory, run_cells};
+use super::{Frame, Import, Runtime, Trap, TrapKind, Why, import_names};
+use functions::{is_memory, run_cells};
 
 /// An import of `wasm_instantiate`: `kind` 0 is what the host gives, and 1 the
 /// handle in `value`.
@@ -139,7 +139,7 @@ impl Runtime for Host {
         let names = if self.functions.is_empty() {
             Vec::new()
         } else {
-            import_names(wasm).map_err(|error| Why::Broken(error.to_string()))?
+            import_names(wasm)?
         };
         let slots: Vec<Slot> = imports
             .iter()
@@ -184,10 +184,10 @@ impl Runtime for Host {
     fn call(&mut self, func: &Handle) -> Result<(), Why> {
         let sig = ":";
         let mut detail = 0;
-        // SAFETY: the host reads `sig_len` bytes. The function takes and gives
-        // no value, so the host writes only the detail.
         let new_memory = self.new_memory.take();
         let memory = new_memory.as_ref().or(self.memory.as_ref());
+        // SAFETY: the host reads `sig_len` bytes. The function takes and gives
+        // no value, so the host writes only the detail.
         let status = run_cells(memory, || unsafe {
             wasm_call(func.0, sig.as_ptr(), sig.len(), &mut detail)
         });

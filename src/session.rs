@@ -40,9 +40,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use wasmparser::{Parser, Payload};
-
-use crate::runtime::{Import, Runtime, Why};
+use crate::runtime::{Import, Runtime, Why, import_names};
 
 /// The module of the imports that are names of the session.
 const SESSION: &str = "repl";
@@ -143,38 +141,25 @@ impl<R: Runtime> Session<R> {
 
 /// The value of each import of `wasm`, in its order.
 fn imports<'a, E>(wasm: &[u8], names: &'a HashMap<String, E>) -> Result<Vec<Import<'a, E>>, Why> {
-    let invalid = |e: wasmparser::BinaryReaderError| Why::Broken(e.to_string());
-    let mut imports = Vec::new();
     let mut seen = HashSet::new();
-    for payload in Parser::new(0).parse_all(wasm) {
-        match payload.map_err(invalid)? {
-            Payload::ImportSection(section) => {
-                for import in section.into_imports() {
-                    let import = import.map_err(invalid)?;
-                    let (module, name) = (import.module, import.name);
-                    // The browser refuses it, so that no runtime takes it.
-                    if !seen.insert((module, name)) {
-                        return Err(Why::Broken(format!(
-                            "the cell imports `{module}.{name}` twice"
-                        )));
-                    }
-                    imports.push(if module == SESSION {
-                        Import::Export(
-                            names.get(name).ok_or_else(|| {
-                                Why::Broken(format!("no cell published `{name}`"))
-                            })?,
-                        )
-                    } else {
-                        Import::Host
-                    });
-                }
+    import_names(wasm)?
+        .into_iter()
+        .map(|(module, name)| {
+            // The browser refuses it, so that no runtime takes it.
+            if !seen.insert((module, name)) {
+                return Err(Why::Broken(format!(
+                    "the cell imports `{module}.{name}` twice"
+                )));
             }
-            // The imports come before the code, which can be long.
-            Payload::CodeSectionStart { .. } => break,
-            _ => {}
-        }
-    }
-    Ok(imports)
+            if module != SESSION {
+                return Ok(Import::Host);
+            }
+            names
+                .get(name)
+                .map(Import::Export)
+                .ok_or_else(|| Why::Broken(format!("no cell published `{name}`")))
+        })
+        .collect()
 }
 
 #[cfg(test)]

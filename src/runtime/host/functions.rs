@@ -13,8 +13,6 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
-use wasmparser::{BinaryReaderError, Parser, Payload};
-
 use super::{Handle, wasm_memory_read, wasm_memory_write};
 
 /// A function of the table that [`cell_functions!`](crate::cell_functions!)
@@ -229,23 +227,4 @@ fn write(i: usize, number: u64) {
     // SAFETY: the address is of a static that takes writes, and the engine has
     // one thread.
     unsafe { NUMBERS[i].as_ptr().write_volatile(number) }
-}
-
-/// The module and the name of each import of `wasm`, in its order.
-pub(super) fn import_names(wasm: &[u8]) -> Result<Vec<(&str, &str)>, BinaryReaderError> {
-    let mut names = Vec::new();
-    for payload in Parser::new(0).parse_all(wasm) {
-        match payload? {
-            Payload::ImportSection(section) => {
-                for import in section.into_imports() {
-                    let import = import?;
-                    names.push((import.module, import.name));
-                }
-            }
-            // The imports come before the code, which can be long.
-            Payload::CodeSectionStart { .. } => break,
-            _ => {}
-        }
-    }
-    Ok(names)
 }

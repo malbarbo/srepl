@@ -14,6 +14,8 @@ pub mod wamr;
 
 use std::fmt;
 
+use wasmparser::{BinaryReaderError, Parser, Payload};
+
 /// An engine that runs modules, and keeps what they export for the modules
 /// that come later.
 pub trait Runtime {
@@ -151,6 +153,26 @@ pub struct Frame {
     /// The offset of the code in the bytes of the module. WAMR and Safari do not say
     /// it.
     pub offset: Option<usize>,
+}
+
+/// The module and the name of each import of `wasm`, in its order.
+pub(crate) fn import_names(wasm: &[u8]) -> Result<Vec<(&str, &str)>, Why> {
+    let invalid = |error: BinaryReaderError| Why::Broken(error.to_string());
+    let mut names = Vec::new();
+    for payload in Parser::new(0).parse_all(wasm) {
+        match payload.map_err(invalid)? {
+            Payload::ImportSection(section) => {
+                for import in section.into_imports() {
+                    let import = import.map_err(invalid)?;
+                    names.push((import.module, import.name));
+                }
+            }
+            // The imports come before the code, which can be long.
+            Payload::CodeSectionStart { .. } => break,
+            _ => {}
+        }
+    }
+    Ok(names)
 }
 
 /// A cell for the tests of a Stop. It writes a byte, and then asks at each turn.
