@@ -30,7 +30,7 @@ pub use functions::{CellFunction, Memory};
 pub use functions::{guard, run_function};
 
 use super::{Frame, Import, Runtime, Trap, TrapKind, Why};
-use functions::{import_names, run_cells};
+use functions::{import_names, is_memory, run_cells};
 
 /// An import of `wasm_instantiate`: `kind` 0 is what the host gives, and 1 the
 /// handle in `value`.
@@ -72,8 +72,11 @@ unsafe extern "C" {
 pub struct Host {
     functions: Vec<(CellFunction, Handle)>,
     /// The memory of the cells: the one that the last cell with a `memory`
-    /// exports.
+    /// exported.
     memory: Option<Handle>,
+    /// The memory of the cell that was instantiated and did not return yet. If it
+    /// fails, no later cell can have its memory.
+    new_memory: Option<Handle>,
 }
 
 impl Host {
@@ -93,6 +96,7 @@ impl Host {
         Host {
             functions: functions.collect(),
             memory: None,
+            new_memory: None,
         }
     }
 
@@ -165,11 +169,11 @@ impl Runtime for Host {
         if status != OK {
             return Err(why(status, out.into()));
         }
-        if !self.functions.is_empty()
-            && let Some(memory) = export(out, "memory")
-        {
-            self.memory = Some(memory);
-        }
+        self.new_memory = if self.functions.is_empty() {
+            None
+        } else {
+            export(out, "memory").filter(is_memory)
+        };
         Ok(Handle(out))
     }
 
@@ -182,11 +186,16 @@ impl Runtime for Host {
         let mut detail = 0;
         // SAFETY: the host reads `sig_len` bytes. The function takes and gives
         // no value, so the host writes only the detail.
-        let status = run_cells(self.memory.as_ref(), || unsafe {
+        let new_memory = self.new_memory.take();
+        let memory = new_memory.as_ref().or(self.memory.as_ref());
+        let status = run_cells(memory, || unsafe {
             wasm_call(func.0, sig.as_ptr(), sig.len(), &mut detail)
         });
         match status {
-            OK => Ok(()),
+            OK => {
+                self.memory = new_memory.or(self.memory.take());
+                Ok(())
+            }
             _ => Err(why(status, detail)),
         }
     }

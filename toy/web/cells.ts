@@ -161,6 +161,24 @@ export function cases(
       assertEquals(out.split("\n").join(""), "110000001");
     },
 
+    "a cell that fails does not change the memory of the next one": () => {
+      const session = new Session(module);
+      const memory = (size: number, body: string) =>
+        `;; memory
+        (module (memory (export "memory") ${size}) (func (export "run") ${body}))`;
+      const second = `(module ${UPPER} ${PRINT} (func (export "run")
+        (call $print (call $upper (i32.const ${1 << 16}) (i32.const 1)))))`;
+      session.run(memory(2, ""));
+      assertEquals(session.run(second), "1\n");
+      assertEquals(session.fail(memory(1, "unreachable"))[0], "Unreachable");
+      assertEquals(session.run(second), "1\n");
+      // An export with the name that is not a memory is not one either.
+      session.run('(module (func (export "memory")) (func (export "run")))');
+      assertEquals(session.run(second), "1\n");
+      session.run(memory(1, ""));
+      assertEquals(session.run(second), "0\n");
+    },
+
     "a name of the session is any text": () => {
       const session = new Session(module);
       session.run(`;; toString constructor __proto__

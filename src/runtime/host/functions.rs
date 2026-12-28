@@ -122,6 +122,11 @@ impl Memory {
 }
 
 /// Whether a function of the language runs.
+/// Returns `true` if `handle` is of a memory, `false` if it is of another export.
+pub(super) fn is_memory(handle: &Handle) -> bool {
+    Memory(handle.0).read(0, 0).is_some()
+}
+
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
 /// The memory of the call that runs, for [`run_function`], which the cell gives
