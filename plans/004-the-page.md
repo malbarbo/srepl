@@ -1,6 +1,7 @@
 # The page: the host, the functions of a language and the exports
 
-Status: reviewed, on 2026-12-28, by two subagents:
+Status: in progress, from 188af2c. Reviewed on 2026-12-28 by two subagents, and
+approved by the user on the same day:
 
 - One checked the frames, the functions and the page with prototypes in Deno,
   Chromium 156 and Firefox 153, and with the exports of sgleam rewritten over
