@@ -302,6 +302,13 @@ At the end, `make test-musl`, `make coverage`, `/code-review medium` and
 `/simplify` over the commits, and the plan is closed. The third wave, in sgleam,
 is the first use by a language.
 
+Done on 2026-12-28: steps 1 to 5, but for the last push, with the checks and the
+reviews of the end. The example of step 5 is `toy/examples/cells.rs`, since it
+also has the frames. The memory of a cell counts only once the cell returns, and
+the guard needs `opt-level = 1` in the workspace of the language too, as the
+profile here does not reach it. The tests of the page passed by hand in
+Firefox 153, before the fixes of the review.
+
 `AGENTS.md` changes with each step: the layout, the commands, the generated
 `web/deno.lock`, the prefixes `web:` and `page:`, what the workflow runs, and in
 "Exceptions" the `unsafe` of `src/page.rs` and of the functions of a language.
