@@ -252,6 +252,8 @@ export function makeWasmHost(options: WasmHostOptions) {
     if (e instanceof WebAssembly.RuntimeError || isOverflow(e)) {
       return [TRAP, TRAPS.find(([re]) => re.test(error))?.[1] ?? 0];
     }
+    // The module gave an address outside its memory to a function of the host.
+    if (e instanceof MemoryFault) return [TRAP, 3];
     if (e instanceof WebAssembly.Exception) {
       error = "uncaught wasm exception";
       return [TRAP, 0];

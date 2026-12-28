@@ -761,6 +761,10 @@ function setup() {
   let stop = false;
   const written: string[] = [];
   const svgs: string[] = [];
+  let draw_svg = (p: number, len: number): unknown =>
+    svgs.push(
+      new TextDecoder().decode(new Uint8Array(host.buffer(), p, len)),
+    );
   const host = makeWasmHost({
     engine: () => engine,
     memory: new WasmMemory(() => memory.buffer),
@@ -778,11 +782,7 @@ function setup() {
     }),
     // draw_svg as the engine's env does it: on the memory the host says.
     env: () => ({
-      draw_svg: (p: number, len: number) => {
-        svgs.push(
-          new TextDecoder().decode(new Uint8Array(host.buffer(), p, len)),
-        );
-      },
+      draw_svg: (p: number, len: number) => draw_svg(p, len),
     }),
     checkInterrupt: () => stop,
   });
@@ -847,6 +847,7 @@ function setup() {
     error,
     written,
     setStop: (s: boolean) => (stop = s),
+    setDraw: (f: typeof draw_svg) => (draw_svg = f),
   };
 }
 
@@ -869,6 +870,14 @@ Deno.test("draw_svg reads the memory the module imports", () => {
   const d = h.draw(h.instantiate());
   assertEquals(h.call(h.exp(d, "draw"), ""), [OK, 0]);
   assertEquals(h.svgs, ["<svg/>"]);
+});
+
+Deno.test("draw_svg traps at an address outside the memory", () => {
+  const h = setup();
+  const memory = new WasmMemory(() => new ArrayBuffer(4));
+  h.setDraw((p, len) => memory.string(p, len));
+  const d = h.draw(h.instantiate());
+  assertEquals(h.call(h.exp(d, "draw"), ""), [TRAP, 3]);
 });
 
 Deno.test("a trap and an exit stop the call with their status", () => {
