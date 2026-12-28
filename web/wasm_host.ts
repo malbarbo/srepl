@@ -207,7 +207,15 @@ export function makeWasmHost(options: WasmHostOptions) {
   let error = "";
   // What the last trap threw. Its frames are written only when the engine asks,
   // which costs more than the trap.
-  let trap: unknown;
+  let trap: { thrown: unknown } | { stack: string | undefined } = {
+    stack: undefined,
+  };
+  // The stack of the last trap. The text takes the place of the error, which
+  // keeps the instance that threw it and the memory of its session.
+  const trapStack = (): string | undefined => {
+    if ("thrown" in trap) trap = { stack: stackOf(trap.thrown) };
+    return trap.stack;
+  };
   let exit: number | null = null;
   const stacks: string[] = [];
   const ids = new Map<string, number>();
@@ -245,7 +253,7 @@ export function makeWasmHost(options: WasmHostOptions) {
     }
     const err = e as Error | undefined;
     error = err?.message ?? String(e);
-    trap = e;
+    trap = { thrown: e };
     if (e instanceof WebAssembly.RuntimeError || isOverflow(e)) {
       return [TRAP, TRAPS.find(([re]) => re.test(error))?.[1] ?? 0];
     }
@@ -314,7 +322,7 @@ export function makeWasmHost(options: WasmHostOptions) {
       return 0;
     } catch (e) {
       if (exit === null && isOverflow(e)) {
-        trap = e;
+        trap = { thrown: e };
         return 1;
       }
       throw e;
@@ -455,9 +463,9 @@ export function makeWasmHost(options: WasmHostOptions) {
 
     wasm_error: (buf: number, cap: number) => text(error, buf, cap),
     wasm_frames: (id: number, buf: number, cap: number) =>
-      text(id ? (stacks[id - 1] ?? "") : wasmFrames(stackOf(trap)), buf, cap),
+      text(id ? (stacks[id - 1] ?? "") : wasmFrames(trapStack()), buf, cap),
     wasm_trace: (buf: number, cap: number) =>
-      text(wasmTrace(stackOf(trap)), buf, cap),
+      text(wasmTrace(trapStack()), buf, cap),
 
     wasm_memory_read(
       mem: number,
