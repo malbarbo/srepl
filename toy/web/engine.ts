@@ -24,12 +24,19 @@ export interface Ran {
   code: number;
 }
 
-// Runs the engine with a line of stdin for each input.
-export function run(
+export interface Loaded {
+  exports: WebAssembly.Exports;
+  memory: WasmMemory;
+  // What the engine wrote so far, which the caller may take.
+  ran: Ran;
+}
+
+// An instance of the engine, with a line of stdin for each input.
+export function load(
   module: WebAssembly.Module,
-  inputs: string[],
+  inputs: string[] = [],
   options: Options = {},
-): Ran {
+): Loaded {
   const ran: Ran = { out: "", err: "", code: 0 };
   let read = 0;
   let asked = 0;
@@ -84,8 +91,18 @@ export function run(
     env: options.wrap?.(env, memory) ?? env,
     wasi_snapshot_preview1: wasi,
   });
+  return { exports: instance.exports, memory, ran };
+}
+
+// Runs the engine with a line of stdin for each input.
+export function run(
+  module: WebAssembly.Module,
+  inputs: string[],
+  options: Options = {},
+): Ran {
+  const { exports, ran } = load(module, inputs, options);
   try {
-    (instance.exports._start as () => void)();
+    (exports._start as () => void)();
   } catch (e) {
     const exit = /^proc_exit\((\d+)\)$/.exec((e as Error).message);
     if (!exit) throw e;

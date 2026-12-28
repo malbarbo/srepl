@@ -13,12 +13,20 @@ workspace = true
 name = "measure"
 required-features = ["native", "wamr"]
 
+[[example]]
+name = "page"
+crate-type = ["cdylib"]
+required-features = ["page"]
+
 [features]
 default = ["native"]
 # The cells run on wasmtime, and not on the wasm of the host.
 native = ["srepl/native"]
 # `toy --wamr` runs the cells on WAMR. Without `native`, `toy` does too.
 wamr = ["srepl/wamr"]
+# Builds the examples that a page loads. Only a build for wasm turns it on, since
+# `cargo test` builds every example, and musl has no `cdylib`.
+page = []
 
 [dependencies]
 srepl = { path = "..", default-features = false }

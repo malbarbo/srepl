@@ -273,12 +273,17 @@ it modules and names.
 - `src/session.rs`: links and runs the cells. Its doc is the contract of a
   cell.
 - `src/shell.rs`: the `:` commands, over a trait that a language implements.
+- `src/page.rs`: the exports that a page calls in an engine that is a wasm
+  module, over a trait that a language implements.
 - `tests/runtimes/`: what every runtime does, from one list that runs on each.
   What is of one runtime is tested in its module.
 - `toy/`: a small sequential language that tests srepl, with its REPL. The main
   test, `toy/tests/sequential.rs`, compares an input with the same phrases cut
   into many, and with an evaluator that uses no wasm. `toy/src/syntax.rs` has
   the grammar. `toy/web/` runs the toy in Deno, on the host in `web/`.
+  `toy/examples/page.rs` is the toy as an engine that a page loads. The examples
+  of the type `cdylib` need the feature `page` of the toy, which only a build for
+  wasm turns on.
 
 Generated: `web/deno.lock`, which Deno writes when `deno check --config
 web/deno.json web` runs after a change to the imports of `web/deno.json`.
@@ -321,14 +326,15 @@ The workflow of GitHub does not use the flake, which is only for x86_64 Linux an
 needs a private repository. It takes the version of Rust from `flake.nix`, and
 the C compiler from the machine that runs it.
 
-`unsafe` is used in three places:
+`unsafe` is used in four places:
 
 - `src/runtime/ctrl_c.rs`, since the handler of a signal is installed with a C
   call;
 - `src/runtime/host.rs`, since the imports of the host take pointers;
+- `src/page.rs`, since the exports that a page calls take pointers;
 - `src/runtime/wamr.rs`, since the functions of WAMR are C functions.
 
 ### Commits
 
-Prefixes: `runtime:`, `session:`, `shell:`, `web:`, `toy:`, `tests:`, `docs:`,
-`plans:`, and `all:` when a change crosses them.
+Prefixes: `runtime:`, `session:`, `shell:`, `page:`, `web:`, `toy:`, `tests:`,
+`docs:`, `plans:`, and `all:` when a change crosses them.

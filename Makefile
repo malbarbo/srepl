@@ -15,7 +15,8 @@ check:
 	cargo fmt --all -- --check
 	cargo clippy $(CARGO_FLAGS) --all-targets -- -D warnings
 	cargo clippy $(CARGO_FLAGS) --no-default-features --all-targets -- -D warnings
-	cargo clippy --workspace --no-default-features --target $(WASM_TARGET) -- -D warnings
+	cargo clippy --workspace --no-default-features --features toy/page --target $(WASM_TARGET) \
+	--examples --bins --lib -- -D warnings
 	nixfmt --check flake.nix
 	deno fmt --config web/deno.json --check $(DENO_DIRS)
 	deno lint --config web/deno.json $(DENO_DIRS)
@@ -32,9 +33,11 @@ test-musl:
 # The host, and the toy on it, in Deno. The tests that a browser may answer in
 # another way run also in a page, if CHROMIUM names a browser.
 test-web:
-	cargo build -p toy --no-default-features --target $(WASM_TARGET)
+	cargo build -p toy --no-default-features --features page --target $(WASM_TARGET) \
+	--bins --examples
 	cargo run -q -p toy --no-default-features --example lists > $(TARGET_DIR)/lists.json
 	TOY_WASM=$(TARGET_DIR)/$(WASM_TARGET)/debug/toy.wasm \
+	TOY_EXAMPLES=$(TARGET_DIR)/$(WASM_TARGET)/debug/examples \
 	TOY_LISTS=$(TARGET_DIR)/lists.json \
 	deno test $(DENO_FLAGS) -A $(DENO_DIRS)
 

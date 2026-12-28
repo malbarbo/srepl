@@ -126,8 +126,13 @@ impl<R: Runtime> Repl for Toy<R> {
         }
     }
 
+    /// Tab indents at the start of a line, and completes a word after it.
     fn complete(&mut self, input: &str, cursor: usize) -> Completion {
         let before = &input[..cursor];
+        let line = before.rsplit('\n').next().unwrap_or_default();
+        if line.trim().is_empty() {
+            return Completion::Indent(2);
+        }
         let start = before
             .trim_end_matches(|c: char| c.is_ascii_alphanumeric())
             .len();

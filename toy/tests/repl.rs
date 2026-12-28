@@ -219,6 +219,7 @@ fn the_repl_answers_the_prompt<E: Tested>() {
     assert_eq!(toy.complete("A", 1), candidates(0, &["Apple"]));
     assert_eq!(toy.complete("éf", 3), candidates(2, &["fail", "fn"]));
     assert_eq!(toy.complete("1+", 2), Completion::Nothing);
+    assert_eq!(toy.complete("(1\n ", 4), Completion::Indent(2));
     assert_eq!(toy.complete("zz", 2), Completion::Nothing);
 }
 
