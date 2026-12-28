@@ -20,7 +20,6 @@
       "inputs": {
         "nixpkgs": "nixpkgs",
         "rust-overlay": "rust-overlay",
-        "simplecode": "simplecode",
         "wamr": "wamr"
       }
     },
@@ -42,22 +41,6 @@
         "owner": "oxalica",
         "repo": "rust-overlay",
         "type": "github"
-      }
-    },
-    "simplecode": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1797012876,
-        "narHash": "sha256-/FgRMOx2/adlQs3ROS7+GyzQ8+sK3FpOqQDy7CY+Po0=",
-        "ref": "refs/heads/main",
-        "rev": "562cb18a98fc3801fd1fba3be2bd26d3048e8f4f",
-        "revCount": 333,
-        "type": "git",
-        "url": "ssh://git@github.com/malbarbo/simplecode"
-      },
-      "original": {
-        "type": "git",
-        "url": "ssh://git@github.com/malbarbo/simplecode"
       }
     },
     "wamr": {

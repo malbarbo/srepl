@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "lib": ["dom", "dom.iterable", "esnext", "deno.ns"]
+  },
+  "imports": {
+    // The assertions of the tests of the host.
+    "@std/assert": "jsr:@std/assert@1.0.19"
+  }
+}

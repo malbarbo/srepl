@@ -1,6 +1,6 @@
 //! The [`Runtime`] of an engine that is itself a wasm module, on the
 //! `env.wasm_*` imports of its host. The host runs the modules with its own
-//! wasm, such as that of a browser.
+//! wasm, such as that of a browser. `docs/host.md` is the contract of these:
 //!
 //! - `wasm_instantiate(bytes, len, slots, n, out) -> status`: `slots` are `n`
 //!   [`Slot`]s, one for each import of the module in its order. The instance

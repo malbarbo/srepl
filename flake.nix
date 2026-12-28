@@ -11,15 +11,8 @@
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
-  # The host that runs an engine in the browser. `make test-web` runs the
-  # tests on it. The repository is private, so the fetch needs a key.
-  inputs.simplecode = {
-    url = "git+ssh://git@github.com/malbarbo/simplecode";
-    flake = false;
-  };
-
   # The interpreter of the feature `wamr`: a fork of WAMR with the changes that
-  # srepl needs, in a private repository.
+  # srepl needs, in a private repository, so the fetch needs a key.
   inputs.wamr = {
     url = "git+ssh://git@github.com/malbarbo/wamr-work";
     flake = false;
@@ -30,7 +23,6 @@
       self,
       nixpkgs,
       rust-overlay,
-      simplecode,
       wamr,
     }:
     let
@@ -75,7 +67,6 @@
           # scripts/coverage.sh reads the JSON of cargo and llvm-cov.
           python3
         ]);
-        SIMPLECODE = "${simplecode}";
         # `make test-musl` uses these. Without the CC of a target, a build for it
         # takes the CC of the shell, which is for glibc.
         CC_x86_64_unknown_linux_musl = muslX86;

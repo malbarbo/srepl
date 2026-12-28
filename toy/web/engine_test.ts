@@ -1,4 +1,4 @@
-// The runtime of the browser, on the host of simplecode. `make test-web` builds
+// The runtime of the browser, on the host of `web/`. `make test-web` builds
 // what TOY_WASM and TOY_LISTS name.
 
 import { deepStrictEqual as assertEquals, ok } from "node:assert/strict";

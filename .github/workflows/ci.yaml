@@ -19,8 +19,8 @@ permissions:
 
 jobs:
   # The targets that the programs that use srepl release, with wasmtime only,
-  # since the source of WAMR is in a private repository. `make check`, the tests
-  # with WAMR and those of the browser run on the machine of the developer.
+  # since the source of WAMR is in a private repository. `make check` and the
+  # tests with WAMR run on the machine of the developer.
   test:
     name: Test (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
@@ -74,3 +74,28 @@ jobs:
         env:
           RUST_BACKTRACE: "1"
         run: cargo test --locked --workspace --target ${{ matrix.target }}
+
+  # The host in web/ and the toy on it, in Deno.
+  test-web:
+    name: Test (web)
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        run: |
+          version=$(sed -n 's/.*rust-bin\.stable\."\([0-9.]*\)".*/\1/p' flake.nix)
+          test -n "$version"
+          rustup toolchain install "$version" --profile minimal --target wasm32-wasip1
+          echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
+
+      # The version that the flake gives, in `nix develop -c deno --version`.
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: 2.9.8
+
+      - name: Test
+        env:
+          RUST_BACKTRACE: "1"
+        run: make test-web

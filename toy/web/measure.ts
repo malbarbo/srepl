@@ -40,8 +40,8 @@ async function inBrowser(browser: string): Promise<string> {
   const built = await new Deno.Command(Deno.execPath(), {
     args: [
       "bundle",
-      "--import-map",
-      Deno.env.get("IMPORT_MAP")!,
+      "--config",
+      new URL("../../web/deno.json", import.meta.url).pathname,
       new URL("./page.ts", import.meta.url).pathname,
     ],
   }).output();

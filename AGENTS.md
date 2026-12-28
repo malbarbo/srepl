@@ -261,7 +261,12 @@ it modules and names.
   `src/runtime/native.rs` is the one on wasmtime, behind the feature
   `native`. `src/runtime/wamr.rs` is the one on the interpreter of WAMR, behind
   the feature `wamr`. `src/runtime/host.rs` is the one of an engine that is a
-  wasm module, on the host of simplecode, whose `ENGINE.md` describes it.
+  wasm module, on the host in `web/`.
+- `web/`: the host that runs the modules of an engine in a browser, in
+  TypeScript, with its tests in `web/tests/`. `docs/host.md` is its contract. A
+  page imports it from a commit of this repository, and nothing in it names a
+  page or a language. `web/deno.json` is the configuration of all the TypeScript
+  here, also of `toy/web/`.
 - `wamr/`, which `build.rs` calls: builds WAMR, from the source in `WAMR_DIR`. The flake
   gives it, from a fork in a private repository. To change both at once, set
   `WAMR_DIR` to a local copy before `nix develop`.
@@ -273,7 +278,10 @@ it modules and names.
 - `toy/`: a small sequential language that tests srepl, with its REPL. The main
   test, `toy/tests/sequential.rs`, compares an input with the same phrases cut
   into many, and with an evaluator that uses no wasm. `toy/src/syntax.rs` has
-  the grammar. `toy/web/` runs the toy in Deno, on the host of simplecode.
+  the grammar. `toy/web/` runs the toy in Deno, on the host in `web/`.
+
+Generated: `web/deno.lock`, which Deno writes when `deno check --config
+web/deno.json web` runs after a change to the imports of `web/deno.json`.
 
 ### Commands
 
@@ -286,9 +294,9 @@ it modules and names.
   x86_64 and aarch64 Linux, the second under qemu. It takes a minute and a half
   with its build. Run it after a change to `wamr/`, `src/runtime/wamr.rs` or the
   flake, and at the end of a plan.
-- `make test-web` runs the toy in Deno. It takes a few seconds after a build of
-  its own. Run it after a change to the runtime, the session or the toy, and at
-  the end of a plan.
+- `make test-web` runs the tests of the host, and the toy on it, in Deno. It
+  takes a few seconds after a build of its own. Run it after a change to the
+  host, the runtime, the session or the toy, and at the end of a plan.
 - `make measure` shows the time and the memory of a session on wasmtime, on
   WAMR, in Deno and, if `CHROMIUM` names a browser, in a page. The time changes
   a lot with the load of the machine.
@@ -297,6 +305,8 @@ it modules and names.
 
 `.github/workflows/ci.yaml` runs `cargo test` on Linux with musl, Windows and
 macOS, at each push. It has wasmtime only, since the source of WAMR is private.
+On Linux it also runs `make test-web`, with the version of Deno of the flake,
+which the workflow names.
 
 ### Conventions in the code
 
@@ -307,7 +317,7 @@ macOS, at each push. It has wasmtime only, since the source of WAMR is private.
 ### Exceptions
 
 The workflow of GitHub does not use the flake, which is only for x86_64 Linux and
-needs private repositories. It takes the version of Rust from `flake.nix`, and
+needs a private repository. It takes the version of Rust from `flake.nix`, and
 the C compiler from the machine that runs it.
 
 `unsafe` is used in three places:
@@ -319,5 +329,5 @@ the C compiler from the machine that runs it.
 
 ### Commits
 
-Prefixes: `runtime:`, `session:`, `shell:`, `toy:`, `tests:`, `docs:`,
+Prefixes: `runtime:`, `session:`, `shell:`, `web:`, `toy:`, `tests:`, `docs:`,
 `plans:`, and `all:` when a change crosses them.

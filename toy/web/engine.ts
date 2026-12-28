@@ -1,9 +1,9 @@
-// The toy as a page runs it: its binary is an engine of simplecode, and the
-// host of simplecode runs the cells it makes.
+// The toy as a page runs it: its binary is an engine, and the host of `web/`
+// runs the cells it makes.
 
-import { makeWasi } from "simplecode/wasi.ts";
-import { makeWasmHost } from "simplecode/wasm_host.ts";
-import { WasmMemory } from "simplecode/wasm_memory.ts";
+import { makeWasi } from "../../web/wasi.ts";
+import { makeWasmHost } from "../../web/wasm_host.ts";
+import { WasmMemory } from "../../web/wasm_memory.ts";
 
 // deno-lint-ignore no-explicit-any
 type Env = Record<string, (...args: any[]) => any>;
