@@ -41,7 +41,7 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         #[cfg(feature = "wamr")]
         ["--wamr"] => repl(wamr()?),
         #[cfg(target_family = "wasm")]
-        [] => repl(srepl::runtime::host::Host),
+        [] => repl(srepl::runtime::host::Host::default()),
         _ => Err(format!("this build of the toy does not take {args:?}").into()),
     }
 }

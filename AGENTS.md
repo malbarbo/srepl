@@ -304,6 +304,9 @@ web/deno.json web` runs after a change to the imports of `web/deno.json`.
   some of them also in a page, if `CHROMIUM` names a browser. It takes a few
   seconds after a build of its own. Run it after a change to the host, the
   runtime, the session or the toy, and at the end of a plan.
+- `make test-web-release` runs the tests of the functions of a language on a
+  release build after `wasm-opt -Oz`, in Deno and in the page. Run it after a
+  change to `src/runtime/host/functions.rs`, and at the end of a plan.
 - `make measure` shows the time and the memory of a session on wasmtime, on
   WAMR, in Deno and, if `CHROMIUM` names a browser, in a page. The time changes
   a lot with the load of the machine.
@@ -331,7 +334,9 @@ the C compiler from the machine that runs it.
 
 - `src/runtime/ctrl_c.rs`, since the handler of a signal is installed with a C
   call;
-- `src/runtime/host.rs`, since the imports of the host take pointers;
+- `src/runtime/host.rs` and `src/runtime/host/functions.rs`, since the imports of
+  the host take pointers, and the functions of a language are exports, whose
+  guard needs volatile reads and writes;
 - `src/page.rs`, since the exports that a page calls take pointers;
 - `src/runtime/wamr.rs`, since the functions of WAMR are C functions.
 

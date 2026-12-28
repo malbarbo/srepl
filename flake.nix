@@ -59,6 +59,8 @@
           rust
         ]
         ++ (with pkgs; [
+          # `make test-web-release` uses its wasm-opt.
+          binaryen
           # build.rs builds WAMR with it.
           cmake
           deno

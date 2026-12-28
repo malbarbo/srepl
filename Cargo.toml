@@ -18,6 +18,11 @@ unwrap_used = "deny"
 opt-level = 1
 debug = false
 
+# The guard of `cell_functions!` keeps its values out of the memory only with
+# optimizations.
+[profile.dev.package.srepl]
+opt-level = 1
+
 [package]
 name = "srepl"
 version = "0.1.0"

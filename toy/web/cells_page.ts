@@ -1,4 +1,5 @@
-import { report } from "../../web/tests/script.ts";
+import { ask, report } from "../../web/tests/script.ts";
 import { cases } from "./cells.ts";
 
-report(cases(await WebAssembly.compileStreaming(fetch("/cells.wasm"))));
+const module = await WebAssembly.compileStreaming(fetch("/cells.wasm"));
+report(cases(module, Number(ask("/lost"))));

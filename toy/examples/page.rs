@@ -20,7 +20,7 @@ impl Page for ToyPage {
     }
 
     fn open(code: &str, config: Config<'_>) -> Option<ToyPage> {
-        let mut toy = Toy::new(Host).expect("the host runs the first cell");
+        let mut toy = Toy::new(Host::default()).expect("the host runs the first cell");
         let has_code = !code.trim().is_empty();
         if has_code && let Err(failure) = toy.input(code) {
             eprintln!("{failure}");

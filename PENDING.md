@@ -5,7 +5,7 @@ What is open, one line each, with where its detail lives.
 - runtime: `copying` frees the cycles that `drc` keeps, but spython found a program that it runs wrong, and that program was not kept. Find it, starting at commit `b438d93d` of spython, before `copying` becomes the default. The numbers are in `plans/done/001-first-version.md`.
 - runtime: the Ctrl-C of Windows compiles for `x86_64-pc-windows-gnu`, and was never run.
 - toy: the evaluator of the tests leaks what is in a cycle of closures, 416 KB in the unit tests of the toy by AddressSanitizer. Nothing of srepl leaks.
-- runtime: `Host` ran in Deno and Chromium only. Run it in Firefox and Safari, where the words of a trap are others.
+- runtime: `Host` never ran in Safari, where the words of a trap are others and the guard of `cell_functions!` was not measured. The tests of the page also pass in Firefox 153, run by hand on 2026-12-28.
 - runtime: on WAMR a tail call from a cell to another takes native stack, so two cells that tail call each other end in a stack overflow. See `plans/done/002-wamr-runtime.md`.
 - runtime: on WAMR a function that a cell imports under a supertype of its type loses its own, and a cast to it in a third cell fails. See `plans/done/002-wamr-runtime.md`.
 - runtime: on WAMR the time to instantiate a cell grows with the cells before it, from 12 us at 1,000 to 350 us at 16,000. The fix is in the fork, whose `PENDING.md` has it.

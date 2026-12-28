@@ -11,7 +11,8 @@
 //!   use WASI on the memory that its module exports.
 //! - An import of the module `repl` is a name that an earlier cell published.
 //!   Every other import is the host's: WASI, `env.check_interrupt`,
-//!   `env.wasm_try`, and what the language gives to its runtime. A cell imports each name once.
+//!   `env.wasm_try`, and what the language gives to its runtime. A cell imports
+//!   each name once.
 //! - A value that `run` computes goes into a mutable global that starts null,
 //!   or zero for a number. A cell that imports a mutable global declares it
 //!   with the exact type of the export.

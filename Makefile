@@ -7,7 +7,7 @@ export CARGO_FLAGS = --workspace --features toy/wamr
 DENO_FLAGS = --config web/deno.json --frozen
 DENO_DIRS = web toy/web
 
-.PHONY: check test test-musl test-web measure coverage
+.PHONY: check test test-musl test-web test-web-release measure coverage
 
 # The formatters, the lints, and the builds with other features: WAMR alone, and
 # what a browser runs, which has neither WAMR nor wasmtime.
@@ -40,6 +40,17 @@ test-web:
 	TOY_EXAMPLES=$(TARGET_DIR)/$(WASM_TARGET)/debug/examples \
 	TOY_LISTS=$(TARGET_DIR)/lists.json \
 	deno test $(DENO_FLAGS) -A $(DENO_DIRS)
+
+# The functions of a language and their guard in a release build, which the
+# optimizers could take away.
+test-web-release:
+	cargo build --release -p toy --no-default-features --features page --target $(WASM_TARGET) \
+	--example cells
+	mkdir -p $(TARGET_DIR)/release-web
+	wasm-opt -Oz $(TARGET_DIR)/$(WASM_TARGET)/release/examples/cells.wasm \
+	-o $(TARGET_DIR)/release-web/cells.wasm
+	TOY_RELEASE=1 TOY_EXAMPLES=$(TARGET_DIR)/release-web \
+	deno test $(DENO_FLAGS) -A toy/web/cells_test.ts
 
 # The time and the memory of a session, on wasmtime, on WAMR, in Deno and, if CHROMIUM
 # names a browser, in a page.

@@ -4,10 +4,74 @@
 //! The first line of an input names what its cell publishes, as `;; a b`.
 
 use srepl::page::{Config, Page};
-use srepl::runtime::host::Host;
+use srepl::runtime::host::{Host, Memory, frames};
 use srepl::runtime::{Frame, Why};
 use srepl::session::{Cell, Ended, Published, Session};
 use srepl::shell::{Completion, Enter, Outcome, Refused, Repl, Shell};
+
+srepl::cell_functions! {
+    /// What the cells import besides what every host gives.
+    static FUNCTIONS;
+    "lang" "upper" => fn lang_upper(address: i32, len: i32) -> i32 = upper;
+    "lang" "print" => fn lang_print(number: i32) = print;
+    "lang" "mix" => fn lang_mix(a: i64, b: f32, c: f64) -> f64 = mix;
+    "lang" "stack" => fn lang_stack() -> i32 = stack;
+    "lang" "work" => fn lang_work(depth: i32) -> i32 = work;
+    "lang" "trace" => fn lang_trace() = trace;
+    "lang" "panic" => fn lang_panic() = panic;
+    "lang" "nest" => fn lang_nest() = nest;
+}
+
+/// Makes the text uppercase in its place, and answers 1, or 0 if it is not in the
+/// memory.
+fn upper(memory: &Memory, address: i32, len: i32) -> i32 {
+    let (address, len) = (address as u32, len as u32);
+    let written = memory
+        .read(address, len)
+        .and_then(|text| memory.write(address, &text.to_ascii_uppercase()));
+    i32::from(written.is_some())
+}
+
+fn print(_: &Memory, number: i32) {
+    println!("{number}");
+}
+
+fn mix(_: &Memory, a: i64, b: f32, c: f64) -> f64 {
+    a as f64 + f64::from(b) + c
+}
+
+/// Where the stack of the engine is in its memory.
+fn stack(_: &Memory) -> i32 {
+    let local = 0u8;
+    std::ptr::from_ref(std::hint::black_box(&local)) as i32
+}
+
+/// Uses the stack: `depth` calls inside each other, or with no end if it is
+/// negative.
+fn work(_: &Memory, depth: i32) -> i32 {
+    fn call(depth: i32) -> i32 {
+        match std::hint::black_box(depth) {
+            0 => 0,
+            depth => 1 + call(depth - 1),
+        }
+    }
+    call(depth)
+}
+
+/// Shows the first frames of the last trap.
+fn trace(_: &Memory) {
+    let frames = frames();
+    print!("{}\n{}", frames.len(), show(&frames[..1]));
+}
+
+fn panic(_: &Memory) {
+    panic!("as the cell asked");
+}
+
+fn nest(_: &Memory) {
+    let cell = cell(r#"(module (func (export "run")))"#).expect("the cell is valid");
+    Session::new(Host::default()).run(&[cell]);
+}
 
 struct Cells(Session<Host>);
 
@@ -84,7 +148,9 @@ impl Page for CellsPage {
     type Repl = Cells;
 
     fn open(_: &str, _: Config<'_>) -> Option<CellsPage> {
-        Some(CellsPage(Shell::new(Cells(Session::new(Host)))))
+        Some(CellsPage(Shell::new(Cells(Session::new(Host::new(
+            FUNCTIONS,
+        ))))))
     }
 
     fn shell(&mut self) -> &mut Shell<Cells> {
