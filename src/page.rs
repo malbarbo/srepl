@@ -326,12 +326,21 @@ pub mod exports {
     pub unsafe fn repl_run<P: Page>(repl: *mut P, input: *const u8, len: usize) -> i32 {
         // SAFETY: the caller has the session and the text.
         let (page, input) = unsafe { (session(repl), text(input, len)) };
-        let mut errors = P::errors();
-        match page.shell().run(&input, &mut io::stdout(), &mut errors) {
-            Ok(Status::Ok) => 0,
-            Ok(Status::Error) => 1,
-            Ok(Status::Quit(_)) => 2,
-            Err(error) => panic!("the page does not take the text of a command: {error}"),
+        let (mut out, mut errors) = (io::stdout(), P::errors());
+        // Rust keeps a line that has no end yet, and the cells write past it.
+        let status = page
+            .shell()
+            .run(&input, &mut out, &mut errors)
+            .and_then(|status| {
+                out.flush()?;
+                errors.flush()?;
+                Ok(status)
+            })
+            .expect("the page takes the text of a command");
+        match status {
+            Status::Ok => 0,
+            Status::Error => 1,
+            Status::Quit(_) => 2,
         }
     }
 

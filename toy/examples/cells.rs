@@ -3,11 +3,13 @@
 //!
 //! The first line of an input names what its cell publishes, as `;; a b`.
 
+use std::time::Duration;
+
 use srepl::page::{Config, Page};
 use srepl::runtime::host::{Host, Memory, frames};
 use srepl::runtime::{Frame, Why};
 use srepl::session::{Cell, Ended, Published, Session};
-use srepl::shell::{Completion, Enter, Outcome, Refused, Repl, Shell};
+use srepl::shell::{Arg, Command, Completion, Enter, Outcome, Refused, Repl, Shell};
 
 srepl::cell_functions! {
     /// What the cells import besides what every host gives.
@@ -148,9 +150,17 @@ impl Page for CellsPage {
     type Repl = Cells;
 
     fn open(_: &str, _: Config<'_>) -> Option<CellsPage> {
-        Some(CellsPage(Shell::new(Cells(Session::new(Host::new(
-            FUNCTIONS,
-        ))))))
+        let mut shell = Shell::new(Cells(Session::new(Host::new(FUNCTIONS))));
+        shell.add(Command {
+            name: ":word",
+            arg: Arg::None,
+            help: "Show a text that does not end its line",
+            action: Box::new(|_, _, out| {
+                *out += "word";
+                Ok(Outcome::Ran(Duration::ZERO))
+            }),
+        });
+        Some(CellsPage(shell))
     }
 
     fn shell(&mut self) -> &mut Shell<Cells> {

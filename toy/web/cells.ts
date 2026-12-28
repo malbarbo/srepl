@@ -190,6 +190,10 @@ export function cases(
         (import "repl" "__proto__" (func)) (func (export "run")))`);
     },
 
+    "the text of a command is shown when the command ends": () => {
+      assertEquals(new Session(module).run(":word"), "word");
+    },
+
     "a function takes and gives each type of number": () => {
       const out = new Session(module).run(`
         (module ${PRINT}
