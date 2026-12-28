@@ -352,7 +352,10 @@ export function makeWasmHost(options: WasmHostOptions) {
         | WebAssembly.Memory
         | undefined;
       let own: WebAssembly.Instance | null = null;
-      const imports: Record<string, Record<string, unknown>> = {};
+      // With no prototype, or a name such as `toString` would be there already.
+      const imports: Record<string, Record<string, unknown>> = Object.create(
+        null,
+      );
       for (const [k, d] of decl.entries()) {
         const [kind, value] = slot(k);
         let x: unknown;
@@ -382,7 +385,7 @@ export function makeWasmHost(options: WasmHostOptions) {
           }`;
           return ERROR;
         }
-        const m = (imports[d.module] ??= {});
+        const m = (imports[d.module] ??= Object.create(null));
         if (d.name in m && m[d.name] !== x) {
           error = `${d.module}.${d.name}: two values`;
           return ERROR;

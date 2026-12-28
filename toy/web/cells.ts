@@ -161,6 +161,17 @@ export function cases(
       assertEquals(out.split("\n").join(""), "110000001");
     },
 
+    "a name of the session is any text": () => {
+      const session = new Session(module);
+      session.run(`;; toString constructor __proto__
+        (module
+          (func (export "toString")) (func (export "constructor"))
+          (func (export "__proto__")) (func (export "run")))`);
+      session.run(`(module
+        (import "repl" "toString" (func)) (import "repl" "constructor" (func))
+        (import "repl" "__proto__" (func)) (func (export "run")))`);
+    },
+
     "a function takes and gives each type of number": () => {
       const out = new Session(module).run(`
         (module ${PRINT}
