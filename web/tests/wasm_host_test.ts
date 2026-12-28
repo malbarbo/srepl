@@ -6,6 +6,7 @@ import {
   OK,
   TRAP,
   wasmFrames,
+  wasmTrace,
 } from "../wasm_host.ts";
 import { MemoryFault, WasmMemory } from "../wasm_memory.ts";
 
@@ -948,4 +949,36 @@ Deno.test("the frames of V8, SpiderMonkey and JavaScriptCore", () => {
   const jsc = ["f@wasm-function[3]", "run@http://127.0.0.1/host.js:9:84"]
     .join("\n");
   assertEquals(wasmFrames(jsc), "- f\n");
+});
+
+Deno.test("the trace of V8, SpiderMonkey and JavaScriptCore", () => {
+  const trace = (...stack: string[]) => wasmTrace(stack.join("\n"));
+  assertEquals(
+    trace(
+      "RuntimeError: unreachable",
+      "    at input 3.g h.i (wasm://wasm/input 3-6afe592e:wasm-function[2]:0x2c)",
+      "    at a-b (wasm://wasm/a-b-bfb3eb72:wasm-function[1]:0x27)",
+      "    at a:b.f\tg (wasm://wasm/a:b-2229bf92:wasm-function[0]:0x22)",
+      "    at f.g (wasm://wasm/677c63ce:wasm-function[4]:0x2c)",
+      "    at wasm://wasm/677c63ce:wasm-function[5]:0x27",
+      "    at run (file:///host.js:9:84)",
+    ),
+    "2\t2c\tinput 3\tg h.i\n1\t27\ta-b\t\n0\t22\ta:b\tf g\n" +
+      "4\t2c\t\tf.g\n5\t27\t\t\n",
+  );
+  const at = "http://127.0.0.1/host.js line 25 > WebAssembly.Module";
+  assertEquals(
+    trace(
+      `input 3.g h.i@${at}:wasm-function[2]:0x2c`,
+      `a-b.@${at}:wasm-function[1]:0x27`,
+      `f@${at}:wasm-function[4]:0x2c`,
+      `@${at}:wasm-function[5]:0x27`,
+      "run@http://127.0.0.1/host.js:9:84",
+    ),
+    "2\t2c\tinput 3\tg h.i\n1\t27\ta-b\t\n4\t2c\t\tf\n5\t27\t\t\n",
+  );
+  assertEquals(
+    trace("f@wasm-function[3]", "run@http://127.0.0.1/host.js:9:84"),
+    "3\t\t\tf\n",
+  );
 });

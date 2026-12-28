@@ -38,12 +38,12 @@ const TRAPS: [RegExp, number][] = [
 ];
 
 // A wasm frame of a stack of V8, SpiderMonkey and JavaScriptCore: its name,
-// and the offset in the module of the first two.
+// its index, and the offset in the module of the first two.
 const V8_FRAME =
-  /^\s*at (?:(.+) \()?wasm:\/\/wasm\/([^:]*):wasm-function\[\d+\]:0x([0-9a-f]+)\)?$/;
+  /^\s*at (?:(.+) \()?wasm:\/\/wasm\/(.*):wasm-function\[(\d+)\]:0x([0-9a-f]+)\)?$/;
 const FIREFOX_FRAME =
-  /^(.*?)@.* > WebAssembly\.Module:wasm-function\[\d+\]:0x([0-9a-f]+)$/;
-const JSC_FRAME = /^(.*?)@wasm-function\[\d+\]$/;
+  /^(.*?)@.* > WebAssembly\.Module:wasm-function\[(\d+)\]:0x([0-9a-f]+)$/;
+const JSC_FRAME = /^(.*?)@wasm-function\[(\d+)\]$/;
 
 // The wasm frames of a stack, a line each: the offset in hex and the name.
 // V8 and SpiderMonkey give the offset in the module, and JavaScriptCore
@@ -52,7 +52,7 @@ export function wasmFrames(stack: string | undefined): string {
   return (stack ?? "").split("\n").flatMap((line) => {
     const v8 = V8_FRAME.exec(line);
     if (v8) {
-      let [, name, url, off] = v8;
+      let [, name, url, , off] = v8;
       const mod = /^(.*)-[0-9a-f]+$/.exec(url)?.[1];
       if (name && mod !== undefined && name.startsWith(`${mod}.`)) {
         name = name.slice(mod.length + 1);
@@ -60,10 +60,81 @@ export function wasmFrames(stack: string | undefined): string {
       return [`${off} ${name ?? ""}\n`];
     }
     const firefox = FIREFOX_FRAME.exec(line);
-    if (firefox) return [`${firefox[2]} ${firefox[1]}\n`];
+    if (firefox) return [`${firefox[3]} ${firefox[1]}\n`];
     const jsc = JSC_FRAME.exec(line);
     return jsc ? [`- ${jsc[1]}\n`] : [];
   }).join("");
+}
+
+// The wasm frames of a stack, a line each, with its fields between tabs: the
+// index of the function, the offset in hex, the module and the name. What the
+// browser does not say is empty.
+export function wasmTrace(stack: string | undefined): string {
+  return (stack ?? "").split("\n").flatMap((line) => {
+    const frame = parseFrame(line);
+    return frame
+      ? [frame.map((field) => field.replaceAll("\t", " ")).join("\t") + "\n"]
+      : [];
+  }).join("");
+}
+
+function parseFrame(line: string): [string, string, string, string] | null {
+  const v8 = V8_FRAME.exec(line);
+  if (v8) {
+    const [, name = "", url, index, offset] = v8;
+    // The hash comes after the name of the module, and alone if it has none.
+    const module = /^(.*)-[0-9a-f]+$/.exec(url)?.[1] ?? "";
+    // A function with no name has the name of its module.
+    const func = module === ""
+      ? name
+      : name === module
+      ? ""
+      : name.slice(name.startsWith(`${module}.`) ? module.length + 1 : 0);
+    return [index, offset, module, func];
+  }
+  const firefox = FIREFOX_FRAME.exec(line);
+  if (firefox) {
+    const [, name, index, offset] = firefox;
+    // The name of a module has no `.`, which docs/host.md asks of it.
+    const dot = name.indexOf(".");
+    return [
+      index,
+      offset,
+      name.slice(0, Math.max(dot, 0)),
+      name.slice(dot + 1),
+    ];
+  }
+  const jsc = JSC_FRAME.exec(line);
+  return jsc ? [jsc[2], "", "", jsc[1]] : null;
+}
+
+// Firefox and Chromium read these, and Safari the first.
+// deno-lint-ignore no-explicit-any
+const E = Error as any;
+
+// Runs `f`, whose errors keep up to 1,000 frames. Chromium keeps 10 by itself,
+// and Firefox at most 128.
+function withFrames<T>(f: () => T): T {
+  const limit = E.stackTraceLimit;
+  E.stackTraceLimit = 1000;
+  try {
+    return f();
+  } finally {
+    E.stackTraceLimit = limit;
+  }
+}
+
+// The stack of `e`, as V8 writes it. Deno writes it in its own way, with the
+// index 0 in each wasm frame.
+function stackOf(e: unknown): string | undefined {
+  const before = E.prepareStackTrace;
+  E.prepareStackTrace = (error: unknown, sites: unknown[]) =>
+    [String(error), ...sites.map((site) => `    at ${site}`)].join("\n");
+  try {
+    return (e as Error | undefined)?.stack;
+  } finally {
+    E.prepareStackTrace = before;
+  }
 }
 
 // Returns `true` if `e` is the stack overflow of V8 or of SpiderMonkey,
@@ -137,7 +208,9 @@ export function makeWasmHost(options: WasmHostOptions) {
   const handles: unknown[] = [null];
   let current: WebAssembly.Memory | null = null; // of the WASI call running
   let error = "";
-  let frames = "";
+  // What the last trap threw. Its frames are written only when the engine asks,
+  // which costs more than the trap.
+  let trap: unknown;
   let exit: number | null = null;
   const stacks: string[] = [];
   const ids = new Map<string, number>();
@@ -175,7 +248,7 @@ export function makeWasmHost(options: WasmHostOptions) {
     }
     const err = e as Error | undefined;
     error = err?.message ?? String(e);
-    frames = wasmFrames(err?.stack);
+    trap = e;
     if (e instanceof WebAssembly.RuntimeError || isOverflow(e)) {
       return [TRAP, TRAPS.find(([re]) => re.test(error))?.[1] ?? 0];
     }
@@ -222,12 +295,7 @@ export function makeWasmHost(options: WasmHostOptions) {
   }
 
   function wasm_stack(): number {
-    // deno-lint-ignore no-explicit-any
-    const E = Error as any;
-    const limit = E.stackTraceLimit;
-    E.stackTraceLimit = 1000;
-    const key = wasmFrames(new Error().stack);
-    E.stackTraceLimit = limit;
+    const key = wasmFrames(withFrames(() => new Error()).stack);
     let id = ids.get(key);
     if (id === undefined) {
       id = stacks.push(key);
@@ -239,13 +307,17 @@ export function makeWasmHost(options: WasmHostOptions) {
   // Calls `f` with `x`, and returns 0, or 1 when a stack overflow ended the
   // call, so the module goes on after it. An exit, a Stop or any other
   // error goes on to the call of the module. An exit comes first, as the
-  // unreachable of proc_exit can overflow the stack.
+  // unreachable of proc_exit can overflow the stack. The overflow is the last
+  // trap, so a function that the module calls next can read its frames.
   function wasm_try(f: Fn, x: unknown): number {
     try {
       f(x);
       return 0;
     } catch (e) {
-      if (exit === null && isOverflow(e)) return 1;
+      if (exit === null && isOverflow(e)) {
+        trap = e;
+        return 1;
+      }
       throw e;
     }
   }
@@ -318,7 +390,9 @@ export function makeWasmHost(options: WasmHostOptions) {
         m[d.name] = x;
       }
       try {
-        own = new WebAssembly.Instance(module, imports as WebAssembly.Imports);
+        own = withFrames(() =>
+          new WebAssembly.Instance(module, imports as WebAssembly.Imports)
+        );
         memory.setU32(out, put(own));
         return OK;
       } catch (e) {
@@ -357,7 +431,7 @@ export function makeWasmHost(options: WasmHostOptions) {
       });
       let r;
       try {
-        r = f(...args);
+        r = withFrames(() => f(...args));
       } catch (e) {
         const [st, d] = failure(e);
         memory.setU64(vals, BigInt(d >>> 0));
@@ -379,7 +453,9 @@ export function makeWasmHost(options: WasmHostOptions) {
 
     wasm_error: (buf: number, cap: number) => text(error, buf, cap),
     wasm_frames: (id: number, buf: number, cap: number) =>
-      text(id ? (stacks[id - 1] ?? "") : frames, buf, cap),
+      text(id ? (stacks[id - 1] ?? "") : wasmFrames(stackOf(trap)), buf, cap),
+    wasm_trace: (buf: number, cap: number) =>
+      text(wasmTrace(stackOf(trap)), buf, cap),
 
     wasm_memory_read(
       mem: number,

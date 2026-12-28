@@ -98,8 +98,9 @@ The defaults (kind 0):
   type `[anyref] -> []`, and returns 0, or 1 when a stack overflow ended the
   call. No WebAssembly code can catch a trap, so a module that has to go on
   after a stack overflow, like a test that runs the next `assert`, asks the
-  host. An exit, a Stop, another trap and an exception go on as they would
-  without it.
+  host. The overflow is then the last trap, whose frames a function of the
+  engine that the module calls next can read. An exit, a Stop, another trap and
+  an exception go on as they would without it.
 
 Any other import as a default is an `ERROR`.
 
@@ -131,7 +132,26 @@ bytes at most. Returns its whole length: a longer message is asked again.
 The frames of the stack `env.wasm_stack` gave `id` to, or of the last trap with
 0, written as `wasm_error` writes. A line each, innermost first: the offset of
 the frame in its module's code in hex (or `-`), a space and the function's name
-(or nothing). A browser that does not say them gives none.
+(or nothing). A browser that does not say them gives none. Firefox writes the
+name of the module and a `.` before that of the function.
+
+## `wasm_trace(buf: i32, cap: i32) -> i32`
+
+The frames of the last trap, written as `wasm_error` writes. A line each,
+innermost first, with four fields between tabs: the index of the function in its
+module, the offset of the frame in the module in hex, the name of the module,
+and the name of the function. What the browser does not say is empty, and so is
+a name that the module does not give. A tab in a name is a space.
+
+| Browser | Module | Index | Offset | Frames        |
+| ------- | ------ | ----- | ------ | ------------- |
+| V8      | yes    | yes   | yes    | 1,000 at most |
+| Firefox | yes    | yes   | yes    | 128 at most   |
+| Safari  | no     | yes   | no     | not measured  |
+
+Firefox joins the two names with a `.`, so the name of a module can not have
+one, nor an `@` or an end of line. The frames of the engine, below the call, are
+there too.
 
 ## `wasm_memory_read(mem: i32, addr: i32, dst: i32, len: i32) -> i32`
 

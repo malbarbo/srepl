@@ -24,8 +24,9 @@
 //!   when the answer is 1. In a browser nothing else stops a cell, and neither
 //!   does on WAMR, but for `Wamr::stopper`.
 //! - It exits with a code from 0 to 125.
-//! - It gives its name in the name section, if the frames of a [`Trap`] have
-//!   to say which cell they are in.
+//! - It gives its name in the name section, without a `.`, an `@` or an end of
+//!   line, so that the frames of a [`Trap`] say which cell they are in. Firefox
+//!   joins the names of the module and of the function with a `.`.
 //!
 //! The cells of a session share one linear memory, which is a name like any
 //! other: the first cell that needs it publishes it, and a cell that calls

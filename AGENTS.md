@@ -294,9 +294,10 @@ web/deno.json web` runs after a change to the imports of `web/deno.json`.
   x86_64 and aarch64 Linux, the second under qemu. It takes a minute and a half
   with its build. Run it after a change to `wamr/`, `src/runtime/wamr.rs` or the
   flake, and at the end of a plan.
-- `make test-web` runs the tests of the host, and the toy on it, in Deno. It
-  takes a few seconds after a build of its own. Run it after a change to the
-  host, the runtime, the session or the toy, and at the end of a plan.
+- `make test-web` runs the tests of the host, and the toy on it, in Deno, and
+  some of them also in a page, if `CHROMIUM` names a browser. It takes a few
+  seconds after a build of its own. Run it after a change to the host, the
+  runtime, the session or the toy, and at the end of a plan.
 - `make measure` shows the time and the memory of a session on wasmtime, on
   WAMR, in Deno and, if `CHROMIUM` names a browser, in a page. The time changes
   a lot with the load of the machine.

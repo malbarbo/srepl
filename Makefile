@@ -29,13 +29,14 @@ test-musl:
 	cargo test $(CARGO_FLAGS) --no-default-features \
 	--target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
 
-# The host, and the toy on it, in Deno.
+# The host, and the toy on it, in Deno. The tests that a browser may answer in
+# another way run also in a page, if CHROMIUM names a browser.
 test-web:
 	cargo build -p toy --no-default-features --target $(WASM_TARGET)
 	cargo run -q -p toy --no-default-features --example lists > $(TARGET_DIR)/lists.json
 	TOY_WASM=$(TARGET_DIR)/$(WASM_TARGET)/debug/toy.wasm \
 	TOY_LISTS=$(TARGET_DIR)/lists.json \
-	deno test $(DENO_FLAGS) --allow-read --allow-env $(DENO_DIRS)
+	deno test $(DENO_FLAGS) -A $(DENO_DIRS)
 
 # The time and the memory of a session, on wasmtime, on WAMR, in Deno and, if CHROMIUM
 # names a browser, in a page.
