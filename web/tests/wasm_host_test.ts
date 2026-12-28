@@ -949,6 +949,13 @@ Deno.test("the frames of V8, SpiderMonkey and JavaScriptCore", () => {
     "    at run (file:///host.js:9:84)",
   ].join("\n");
   assertEquals(wasmFrames(v8), "be f\nd6 \n");
+  // V8 gives a function with no name that of its module.
+  const named = [
+    "    at a (wasm://wasm/a-0a1b2c3d:wasm-function[3]:0xbe)",
+    "    at a.a (wasm://wasm/a-0a1b2c3d:wasm-function[4]:0xd6)",
+  ].join("\n");
+  assertEquals(wasmFrames(named), "be a\nd6 a\n");
+  assertEquals(wasmTrace(named), "3\tbe\ta\t\n4\td6\ta\ta\n");
   const firefox = [
     "f@http://127.0.0.1/host.js line 25 > WebAssembly.Module:wasm-function[3]:0xbe",
     "@http://127.0.0.1/host.js line 25 > WebAssembly.Module:wasm-function[4]:0xd6",

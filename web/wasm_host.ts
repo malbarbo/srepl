@@ -45,67 +45,64 @@ const FIREFOX_FRAME =
   /^(.*?)@.* > WebAssembly\.Module:wasm-function\[(\d+)\]:0x([0-9a-f]+)$/;
 const JSC_FRAME = /^(.*?)@wasm-function\[(\d+)\]$/;
 
-// The wasm frames of a stack, a line each: the offset in hex and the name.
-// V8 and SpiderMonkey give the offset in the module, and JavaScriptCore
-// gives none, which is a `-`.
-export function wasmFrames(stack: string | undefined): string {
-  return (stack ?? "").split("\n").flatMap((line) => {
-    const v8 = V8_FRAME.exec(line);
-    if (v8) {
-      let [, name, url, , off] = v8;
-      const mod = /^(.*)-[0-9a-f]+$/.exec(url)?.[1];
-      if (name && mod !== undefined && name.startsWith(`${mod}.`)) {
-        name = name.slice(mod.length + 1);
-      }
-      return [`${off} ${name ?? ""}\n`];
-    }
-    const firefox = FIREFOX_FRAME.exec(line);
-    if (firefox) return [`${firefox[3]} ${firefox[1]}\n`];
-    const jsc = JSC_FRAME.exec(line);
-    return jsc ? [`- ${jsc[1]}\n`] : [];
-  }).join("");
+interface WasmFrame {
+  index: string;
+  // In hex. JavaScriptCore does not say it.
+  offset: string;
+  // The name of the module, and that of the function. Each is empty when the
+  // module does not give it, or the browser does not say it.
+  module: string;
+  func: string;
+  // The name as wasm_frames writes it: in SpiderMonkey with the module, and in
+  // V8 that of the module for a function with no name.
+  name: string;
 }
 
-// The wasm frames of a stack, a line each, with its fields between tabs: the
-// index of the function, the offset in hex, the module and the name. What the
-// browser does not say is empty.
-export function wasmTrace(stack: string | undefined): string {
-  return (stack ?? "").split("\n").flatMap((line) => {
-    const frame = parseFrame(line);
-    return frame
-      ? [frame.map((field) => field.replaceAll("\t", " ")).join("\t") + "\n"]
-      : [];
-  }).join("");
-}
-
-function parseFrame(line: string): [string, string, string, string] | null {
+function parseFrame(line: string): WasmFrame | null {
   const v8 = V8_FRAME.exec(line);
   if (v8) {
-    const [, name = "", url, index, offset] = v8;
+    const [, full = "", url, index, offset] = v8;
     // The hash comes after the name of the module, and alone if it has none.
     const module = /^(.*)-[0-9a-f]+$/.exec(url)?.[1] ?? "";
-    // A function with no name has the name of its module.
-    const func = module === ""
-      ? name
-      : name === module
-      ? ""
-      : name.slice(name.startsWith(`${module}.`) ? module.length + 1 : 0);
-    return [index, offset, module, func];
+    const name = module !== "" && full.startsWith(`${module}.`)
+      ? full.slice(module.length + 1)
+      : full;
+    return { index, offset, module, func: full === module ? "" : name, name };
   }
   const firefox = FIREFOX_FRAME.exec(line);
   if (firefox) {
     const [, name, index, offset] = firefox;
     // The name of a module has no `.`, which docs/host.md asks of it.
     const dot = name.indexOf(".");
-    return [
-      index,
-      offset,
-      name.slice(0, Math.max(dot, 0)),
-      name.slice(dot + 1),
-    ];
+    const module = name.slice(0, Math.max(dot, 0));
+    return { index, offset, module, func: name.slice(dot + 1), name };
   }
   const jsc = JSC_FRAME.exec(line);
-  return jsc ? [jsc[2], "", "", jsc[1]] : null;
+  if (!jsc) return null;
+  const [, name, index] = jsc;
+  return { index, offset: "", module: "", func: name, name };
+}
+
+const parseStack = (stack: string | undefined): WasmFrame[] =>
+  (stack ?? "").split("\n").flatMap((line) => parseFrame(line) ?? []);
+
+// The wasm frames of a stack, a line each: the offset, or a `-`, and the name.
+export function wasmFrames(stack: string | undefined): string {
+  return parseStack(stack)
+    .map(({ offset, name }) => `${offset || "-"} ${name}\n`)
+    .join("");
+}
+
+// The wasm frames of a stack, a line each, with its fields between tabs: the
+// index of the function, the offset, the module and the function.
+export function wasmTrace(stack: string | undefined): string {
+  return parseStack(stack)
+    .map(({ index, offset, module, func }) =>
+      [index, offset, module, func]
+        .map((field) => field.replaceAll("\t", " "))
+        .join("\t") + "\n"
+    )
+    .join("");
 }
 
 // Firefox and Chromium read these, and Safari the first.
