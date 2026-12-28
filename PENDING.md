@@ -15,3 +15,4 @@ What is open, one line each, with where its detail lives.
 - runtime: WAMR does not build for Windows and macOS, which sgleam and spython also release. What it takes, and what the fork has to give, is in `plans/003-wamr-on-the-released-targets.md`. It needs a machine or a workflow with the source of the fork to test it.
 - web: `make test-web-release` failed once, on 2026-12-28, with `error: Test failed`, while `make test-web` ran beside it on a loaded machine. The name of the test was not kept. It did not fail again in 250 runs, also in the same conditions. Keep the whole output if it does.
 - session: the test `the_time_is_that_of_the_calls` fails if two calls of 5 ms take more than 200 ms, which a loaded machine may do. It was never seen failing.
+- page: the page of simplecode has to be published with srepl at 0bfe7aa or later before any engine imports `wasm_trace`, or the engine does not start there.

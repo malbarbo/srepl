@@ -1,7 +1,7 @@
 # The page: the host, the functions of a language and the exports
 
-Status: in progress, from 188af2c. Reviewed on 2026-12-28 by two subagents, and
-approved by the user on the same day:
+Status: done, on 2026-12-28, from 188af2c to 0bfe7aa. Reviewed on the same day by
+two subagents, and approved by the user:
 
 - One checked the frames, the functions and the page with prototypes in Deno,
   Chromium 156 and Firefox 153, and with the exports of sgleam rewritten over
@@ -302,13 +302,33 @@ At the end, `make test-musl`, `make coverage`, `/code-review medium` and
 `/simplify` over the commits, and the plan is closed. The third wave, in sgleam,
 is the first use by a language.
 
-Done on 2026-12-28: steps 1 to 5, but for the last push, with the checks and the
-reviews of the end. The example of step 5 is `toy/examples/cells.rs`, since it
-also has the frames. The memory of a cell counts only once the cell returns, and
-the guard needs `opt-level = 1` in the workspace of the language too, as the
-profile here does not reach it. The tests of the page passed by hand in
-Firefox 153, before the fixes of the review.
-
 `AGENTS.md` changes with each step: the layout, the commands, the generated
 `web/deno.lock`, the prefixes `web:` and `page:`, what the workflow runs, and in
 "Exceptions" the `unsafe` of `src/page.rs` and of the functions of a language.
+
+## What landed
+
+All the steps, the last one with simplecode at the commit 0bfe7aa of this
+repository. The user still has to publish its page, before any engine imports
+`wasm_trace`. The final code passes `make check`, `make test-web` and `make
+test-web-release` in Deno and Chromium, `make test-musl`, and `make coverage`
+with 98% of the lines. The tests of the page passed in Firefox 153, run by hand
+before the fixes of the review.
+
+What differs from the text above, or was decided on the way:
+
+- The example of the functions is `toy/examples/cells.rs`, since it also tests the
+  frames.
+- The memory of a cell counts only once the cell returns, as its names do. An
+  export called `memory` that is not one does not count.
+- The guard needs `opt-level = 1` for srepl in the workspace of the language too,
+  as the profile here does not reach it.
+- The mark is checked also when a function starts, since the end of that function
+  would clear it.
+- The guard takes 2.3 us for each call in Deno.
+- The host keeps the error of a trap only until its frames are read, as the error
+  keeps the instance that threw it.
+
+`/code-review medium` found five defects, all fixed. Two came with the host: a
+name such as `toString` was refused, and a `draw_svg` outside the memory was no
+trap. What was left out is in `PENDING.md`.
