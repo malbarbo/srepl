@@ -51,9 +51,10 @@ pub struct CellFunction {
 ///   has no way to stop the cell: it returns a number, and the cell traps.
 /// - It has 64 KB of the stack of the browser. If it needs more, near the end of
 ///   the stack it ends the engine, and not only the cell.
-/// - The crate that calls the macro needs `opt-level = 1` at least. Without it,
-///   each overflow that `env.wasm_try` catches loses some bytes of the stack
-///   that the engine has in its memory.
+/// - Both srepl and the crate that calls the macro need `opt-level = 1` at least,
+///   so a language sets it for the two in the `dev` profile of its workspace, as
+///   the one here is not used there. Without it, each overflow loses a part of
+///   the stack that the engine has in its memory, which is 64 KB for srepl.
 #[macro_export]
 macro_rules! cell_functions {
     (
@@ -121,12 +122,12 @@ impl Memory {
     }
 }
 
-/// Whether a function of the language runs.
 /// Returns `true` if `handle` is of a memory, `false` if it is of another export.
 pub(super) fn is_memory(handle: &Handle) -> bool {
     Memory(handle.0).read(0, 0).is_some()
 }
 
+/// Whether a function of the language runs.
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
 /// The memory of the call that runs, for [`run_function`], which the cell gives
