@@ -18,6 +18,31 @@ export interface Options {
   before?(input: number): void;
 }
 
+// Counts the handles that the engine got from the host and did not drop.
+export function countHandles(): { live(): number; wrap(env: Env): Env } {
+  let live = 0;
+  return {
+    live: () => live,
+    wrap: (env) => ({
+      ...env,
+      wasm_instantiate: (p, len, slots, n, out) => {
+        const status = env.wasm_instantiate(p, len, slots, n, out);
+        if (status === 0) live++;
+        return status;
+      },
+      wasm_export: (instance, p, len) => {
+        const handle = env.wasm_export(instance, p, len);
+        if (handle !== 0) live++;
+        return handle;
+      },
+      wasm_drop: (handle) => {
+        live--;
+        env.wasm_drop(handle);
+      },
+    }),
+  };
+}
+
 export interface Ran {
   out: string;
   err: string;

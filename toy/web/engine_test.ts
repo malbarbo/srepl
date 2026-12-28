@@ -2,7 +2,7 @@
 // what TOY_WASM and TOY_LISTS name.
 
 import { deepStrictEqual as assertEquals, ok } from "node:assert/strict";
-import { run } from "./engine.ts";
+import { countHandles, run } from "./engine.ts";
 
 const module = new WebAssembly.Module(
   Deno.readFileSync(Deno.env.get("TOY_WASM")!),
@@ -97,28 +97,12 @@ Deno.test("a cell that does not link says why", () => {
 });
 
 Deno.test("the host keeps only what is published", () => {
-  let live = 0;
+  const handles = countHandles();
   const counts: number[] = [];
   const inputs = ["var x = 1", ...Array(20).fill("x = x + 1; x"), "let y = 1"];
   run(module, inputs, {
-    before: () => counts.push(live),
-    wrap: (env) => ({
-      ...env,
-      wasm_instantiate: (p, len, slots, n, out) => {
-        const status = env.wasm_instantiate(p, len, slots, n, out);
-        if (status === 0) live++;
-        return status;
-      },
-      wasm_export: (instance, p, len) => {
-        const handle = env.wasm_export(instance, p, len);
-        if (handle !== 0) live++;
-        return handle;
-      },
-      wasm_drop: (handle) => {
-        live--;
-        env.wasm_drop(handle);
-      },
-    }),
+    before: () => counts.push(handles.live()),
+    wrap: handles.wrap,
   });
   // The runtime publishes five names, and then come `x` and `y`.
   assertEquals(counts, [5, ...Array(21).fill(6), 7]);

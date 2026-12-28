@@ -7,7 +7,7 @@ import {
   assertStringIncludes,
   assertThrows,
 } from "@std/assert";
-import { load, type Options } from "./engine.ts";
+import { countHandles, load, type Options } from "./engine.ts";
 
 const encoder = new TextEncoder();
 const [RAN, FAILED, QUIT] = [0, 1, 2];
@@ -192,30 +192,12 @@ export function cases(module: WebAssembly.Module): Record<string, () => void> {
     },
 
     "the end of a session drops what the host kept for it": () => {
-      let live = 0;
-      const page = new Page(module, {
-        wrap: (env) => ({
-          ...env,
-          wasm_export: (instance, name, len) => {
-            const handle = env.wasm_export(instance, name, len);
-            if (handle !== 0) live++;
-            return handle;
-          },
-          wasm_instantiate: (p, len, slots, n, out) => {
-            const status = env.wasm_instantiate(p, len, slots, n, out);
-            if (status === 0) live++;
-            return status;
-          },
-          wasm_drop: (handle) => {
-            live--;
-            env.wasm_drop(handle);
-          },
-        }),
-      });
+      const handles = countHandles();
+      const page = new Page(module, { wrap: handles.wrap });
       const repl = page.call("repl_new", "let x = 1", "");
-      assert(live > 0);
+      assert(handles.live() > 0);
       page.call("repl_destroy", repl);
-      assertEquals(live, 0);
+      assertEquals(handles.live(), 0);
     },
 
     "the memory of a text is given back": () => {
