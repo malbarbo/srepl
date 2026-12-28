@@ -403,7 +403,9 @@ fn boundary(input: &str, cursor: usize) -> usize {
     input.floor_char_boundary(cursor)
 }
 
-fn format_duration(elapsed: Duration) -> String {
+/// The text of a time, such as `5 ms`, for a command of the language that shows
+/// one.
+pub fn format_duration(elapsed: Duration) -> String {
     if elapsed.as_secs() > 0 {
         format!("{:.2} s", elapsed.as_secs_f64())
     } else if elapsed.as_millis() > 0 {
