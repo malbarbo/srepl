@@ -18,6 +18,11 @@ name = "page"
 crate-type = ["cdylib"]
 required-features = ["page"]
 
+[[example]]
+name = "cells"
+crate-type = ["cdylib"]
+required-features = ["page"]
+
 [features]
 default = ["native"]
 # The cells run on wasmtime, and not on the wasm of the host.
@@ -32,3 +37,7 @@ page = []
 srepl = { path = "..", default-features = false }
 # Writes the cells.
 wasm-encoder = { version = "0.254", default-features = false }
+
+[dev-dependencies]
+# The cells of examples/cells.rs are in the text format, as in the tests of srepl.
+wat = "=1.254.0"

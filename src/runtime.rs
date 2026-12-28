@@ -142,14 +142,14 @@ pub enum TrapKind {
 /// A call that was running when the code stopped.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Frame {
-    /// The name of the module, from its name section. A browser does not say
-    /// it.
+    /// The name of the module, from its name section. Safari does not say it.
     pub module: Option<String>,
     /// The name of the function, from the name section.
     pub func: Option<String>,
-    /// The index of the function in the module. A browser does not say it.
+    /// The index of the function in the module.
     pub index: Option<u32>,
-    /// The offset of the code in the bytes of the module. WAMR does not say it.
+    /// The offset of the code in the bytes of the module. WAMR and Safari do not say
+    /// it.
     pub offset: Option<usize>,
 }
 

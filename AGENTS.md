@@ -281,7 +281,8 @@ it modules and names.
   test, `toy/tests/sequential.rs`, compares an input with the same phrases cut
   into many, and with an evaluator that uses no wasm. `toy/src/syntax.rs` has
   the grammar. `toy/web/` runs the toy in Deno, on the host in `web/`.
-  `toy/examples/page.rs` is the toy as an engine that a page loads. The examples
+  `toy/examples/page.rs` is the toy as an engine that a page loads, and
+  `toy/examples/cells.rs` an engine whose inputs are the cells. The examples
   of the type `cdylib` need the feature `page` of the toy, which only a build for
   wasm turns on.
 

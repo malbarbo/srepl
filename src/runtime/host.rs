@@ -10,9 +10,10 @@
 //!   for each parameter, a `:` and a letter for each result;
 //! - `wasm_error(buf, cap) -> len`: the message of the last failure or trap.
 //!   `len` is its whole length;
-//! - `wasm_frames(id, buf, cap) -> len`: with 0, the calls of the last trap, a
-//!   line each, innermost first: the offset in the module in hex, or `-`, a
-//!   space, and the name of the function, or nothing;
+//! - `wasm_trace(buf, cap) -> len`: the calls of the last trap, a line each,
+//!   innermost first: the index of the function, the offset in the module in
+//!   hex, the name of the module and that of the function, with tabs between
+//!   them. What the browser does not say is empty;
 //! - `wasm_drop(handle)`: the host forgets it;
 //! - `check_interrupt() -> i32`: 1 if the user asked for a Stop.
 //!
@@ -48,7 +49,7 @@ unsafe extern "C" {
     fn wasm_export(instance: u32, name: *const u8, len: usize) -> u32;
     fn wasm_call(func: u32, sig: *const u8, sig_len: usize, vals: *mut u64) -> i32;
     fn wasm_error(buf: *mut u8, cap: usize) -> usize;
-    fn wasm_frames(id: u32, buf: *mut u8, cap: usize) -> usize;
+    fn wasm_trace(buf: *mut u8, cap: usize) -> usize;
 }
 
 /// The host of the module that this code is in.
@@ -176,18 +177,23 @@ fn message() -> String {
     text(|buf, cap| unsafe { wasm_error(buf, cap) })
 }
 
-fn frames() -> Vec<Frame> {
+/// The calls of the last trap, also of a stack overflow that `env.wasm_try`
+/// caught, so that a function that the cell calls after it can show them. They
+/// go on below the cell, with the calls of the engine.
+pub fn frames() -> Vec<Frame> {
     // SAFETY: as in `message`.
-    let lines = text(|buf, cap| unsafe { wasm_frames(0, buf, cap) });
-    lines
+    text(|buf, cap| unsafe { wasm_trace(buf, cap) })
         .lines()
         .map(|line| {
-            let (offset, name) = line.split_once(' ').unwrap_or((line, ""));
+            let mut fields = line.split('\t');
+            let mut field = || fields.next().filter(|field| !field.is_empty());
+            let index = field().and_then(|index| index.parse().ok());
+            let offset = field().and_then(|offset| usize::from_str_radix(offset, 16).ok());
             Frame {
-                module: None,
-                func: (!name.is_empty()).then(|| name.to_string()),
-                index: None,
-                offset: usize::from_str_radix(offset, 16).ok(),
+                module: field().map(str::to_string),
+                func: field().map(str::to_string),
+                index,
+                offset,
             }
         })
         .collect()
