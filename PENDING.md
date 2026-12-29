@@ -12,3 +12,5 @@ What is open, one line each, with where its detail lives.
 - web: `make test-web-release` failed once, on 2026-12-28, with `error: Test failed`, while `make test-web` ran beside it on a loaded machine. The name of the test was not kept. It did not fail again in 250 runs, also in the same conditions. Keep the whole output if it does.
 - session: the test `the_time_is_that_of_the_calls` fails if two calls of 5 ms take more than 200 ms, which a loaded machine may do. It was never seen failing.
 - page: the page of simplecode has to be published with srepl at 0bfe7aa or later before any engine imports `wasm_trace`, or the engine does not start there.
+- toy: `cargo clippy --workspace --no-default-features --all-targets -- -D warnings` fails on Linux, since nothing calls `repl` of `toy/src/main.rs` in a build with no runtime. `make check` does not build it.
+- runtime: `cargo doc --features swasm` warns of a redundant link target in the first line of `src/runtime/swasm.rs`. `make check` does not run `cargo doc`.
