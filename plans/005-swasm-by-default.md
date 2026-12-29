@@ -206,7 +206,9 @@ not small goes to `PENDING.md` and to the user.
 
 1. The feature and the module are named `wasmtime`, and `native` goes away with
    no alias.
-2. The default does not build on Windows and macOS until swasm does.
+2. The default does not build on Windows and macOS until swasm does. **Accepted on
+   2026-12-29, for now**: to make swasm work on both is the next work after this
+   plan, and has a plan of its own.
 3. The two limits of swasm above do not hold the change.
 4. The workflow tests swasm on the two targets of Linux.
 5. Whether the other losses hold the change: no SIMD, a single memory of 32 bits,
