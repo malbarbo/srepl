@@ -23,4 +23,3 @@ What is open, one line each, with where its detail lives.
 - runtime: on swasm a frame has no offset, a trap has at most 1,024 frames, and an exception that nothing caught or a stop of `Swasm::stopper` has none.
 - runtime: the stdin, stdout and stderr of the WASI of swasm are a `File` each, so a program can not give a buffer in memory, and the path of a directory has to be UTF-8 with no `::`.
 - runtime: code that computes for long is slower on swasm. The only number is from WAMR, 187 ms against 126 ms for `fib(32)`, so measure it on swasm.
-- all: the workflow has not run since swasm became the default. The first push is the first run of swasm on a real aarch64 and with the `musl-gcc` of Ubuntu, and of the flags of Windows and macOS. See `plans/done/005-swasm-by-default.md`.

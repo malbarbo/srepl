@@ -261,7 +261,7 @@ and the coverage is 98.67% of the lines. `make check`, `make test-musl`,
 `make test-web`, `make test-web-release` and `make measure` pass, with no browser,
 as `CHROMIUM` was not set. `/code-review medium` found nothing important.
 
-The workflow did not run with these changes, since nothing was pushed. So swasm on
-a real aarch64 and with the `musl-gcc` of Ubuntu, and the flags of Windows and
-macOS, are not tested yet. That is in `PENDING.md`, with the limits of swasm to
-verify and its port to Windows and macOS, which is the next work.
+The workflow passed on its six jobs at `845d231`, on 2026-12-29: 143 tests with both
+runtimes on each Linux, so swasm ran on a real aarch64 and with the `musl-gcc` of
+Ubuntu, and wasmtime alone on Windows and macOS. The limits of swasm to verify, and
+its port to Windows and macOS, which is the next work, are in `PENDING.md`.
