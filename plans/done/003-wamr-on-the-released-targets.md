@@ -1,6 +1,7 @@
 # WAMR on the targets that sgleam and spython release
 
-Status: in progress, from `5f810d3`. Reviewed by two subagents on 2026-12-27:
+Status: done on 2026-12-29, from `5f810d3` to `0fab1a9`. Reviewed by two subagents on
+2026-12-27:
 
 - One checked the build, the tests and the CI against `build.rs`, the flake, the
   crate `cc` and the workflows of sgleam and spython. Because of it the flake
@@ -207,3 +208,17 @@ makes untrue.
    the main thread.
 4. `/code-review medium` and `/simplify`. WAMR on macOS and Windows goes to
    `PENDING.md`.
+
+## What landed
+
+The four steps, but on swasm, which took the place of WAMR in srepl before the plan
+was closed. swasm is a public project of its own that came from WAMR
+(https://github.com/malbarbo/swasm), so what the text above says of the fork, of
+`WAMR_DIR` and of a deploy key holds no more:
+
+- The feature is `swasm`, a crate that Cargo takes by a git URL. Its own `build.rs`
+  has the build of the C, and cmake is not used.
+- It builds for x86_64 and aarch64 Linux, with glibc and musl. `make test-musl`
+  passes on both, aarch64 under qemu, with the 400 cells that call each other.
+- The workflow tests the five targets with wasmtime only.
+- swasm on macOS and Windows is in `PENDING.md`.
