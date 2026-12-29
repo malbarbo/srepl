@@ -1,6 +1,7 @@
 # swasm as the default runtime
 
-Status: in progress, from `9c024f3`. Reviewed on 2026-12-29 by two subagents:
+Status: done on 2026-12-29, from `9c024f3` to `f2ea08f`. Reviewed on
+2026-12-29 by two subagents:
 
 - One checked the features, the rename, the tests and the `Makefile`, with a trial
   of steps 1 to 3 in a worktree, where every check it ran passed. Because of it the
@@ -247,3 +248,20 @@ easy to miss:
    `make test-web-release` and `make measure`. Then `/code-review medium` and
    `/simplify` over the commits, and the plan is closed. The workflow runs when
    the user pushes.
+
+## What landed
+
+The four steps, as they are above, but for two details. The workflow gives
+`--features toy/wasmtime` to every target, and Windows and macOS add
+`--no-default-features`. The tests of `toy/src/repl.rs` that need a runtime are in
+a module beside `tests`, and not inside it.
+
+143 tests pass with both runtimes, 86 with swasm alone and 87 with wasmtime alone,
+and the coverage is 98.67% of the lines. `make check`, `make test-musl`,
+`make test-web`, `make test-web-release` and `make measure` pass, with no browser,
+as `CHROMIUM` was not set. `/code-review medium` found nothing important.
+
+The workflow did not run with these changes, since nothing was pushed. So swasm on
+a real aarch64 and with the `musl-gcc` of Ubuntu, and the flags of Windows and
+macOS, are not tested yet. That is in `PENDING.md`, with the limits of swasm to
+verify and its port to Windows and macOS, which is the next work.
