@@ -1,6 +1,6 @@
 # swasm as the default runtime
 
-Status: reviewed, on 2026-12-29, by two subagents:
+Status: in progress, from `9c024f3`. Reviewed on 2026-12-29 by two subagents:
 
 - One checked the features, the rename, the tests and the `Makefile`, with a trial
   of steps 1 to 3 in a worktree, where every check it ran passed. Because of it the
@@ -211,7 +211,7 @@ not small goes to `PENDING.md` and to the user.
    plan, and has a plan of its own.
 3. The two limits of swasm above do not hold the change. **Accepted on
    2026-12-29.**
-4. The workflow tests swasm on the two targets of Linux.
+4. The workflow tests swasm on the two targets of Linux. **Accepted on 2026-12-29.**
 5. Whether the other losses hold the change: no SIMD, a single memory of 32 bits,
    a heap of 1 GiB, calls between cells on the stack of the thread, and a runtime
    that is not `Send`. No program that uses srepl meets them through the default
