@@ -11,19 +11,11 @@
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
-  # The interpreter of the feature `wamr`: a fork of WAMR with the changes that
-  # srepl needs, in a private repository, so the fetch needs a key.
-  inputs.wamr = {
-    url = "git+ssh://git@github.com/malbarbo/wamr-work";
-    flake = false;
-  };
-
   outputs =
     {
       self,
       nixpkgs,
       rust-overlay,
-      wamr,
     }:
     let
       system = "x86_64-linux";
@@ -53,7 +45,7 @@
       muslArm = musl pkgs.pkgsCross.aarch64-multiplatform-musl;
     in
     {
-      # mkShell, not mkShellNoCC: wasmtime builds C with cc.
+      # mkShell, not mkShellNoCC: wasmtime and swasm build C with cc.
       devShells.${system}.default = pkgs.mkShell {
         packages = [
           rust
@@ -61,8 +53,6 @@
         ++ (with pkgs; [
           # `make test-web-release` uses its wasm-opt.
           binaryen
-          # build.rs builds WAMR with it.
-          cmake
           deno
           git
           nixfmt
@@ -76,10 +66,6 @@
         CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER = muslX86;
         CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER = muslArm;
         CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUNNER = "${pkgs.qemu-user}/bin/qemu-aarch64";
-        # A value from outside names a local copy, to change both at once.
-        shellHook = ''
-          export WAMR_DIR="''${WAMR_DIR:-${wamr}}"
-        '';
       };
     };
 }

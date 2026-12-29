@@ -187,7 +187,7 @@ fn a_trap_says_its_kind<E: Tested>() {
         let mut runtime = runtime::<E>();
         let trap = trap(run(&mut runtime, &wat));
         assert_eq!(trap.kind, kind, "{code}");
-        // WAMR leaves the calls before it knows that nothing catches.
+        // swasm leaves the calls before it knows that nothing catches.
         if !(code.contains("throw") && trap.frames.is_empty()) {
             assert_eq!(trap.frames[0].func.as_deref(), Some("f"), "{code}");
         }
@@ -531,7 +531,7 @@ fn a_trap_inside_wasm_try_has_all_its_frames<E: Tested>() {
         .iter()
         .map(|f| (f.func.as_deref(), f.index))
         .collect();
-    // WAMR has the functions of the host too.
+    // swasm has the functions of the host too.
     frames.retain(|frame| *frame != (Some("try"), Some(0)));
     assert_eq!(
         frames,

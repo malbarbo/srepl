@@ -2,15 +2,15 @@ TARGET_DIR = $(or $(CARGO_TARGET_DIR),target)
 WASM_TARGET = wasm32-wasip1
 # The builds for this machine have both of its runtimes. scripts/coverage.sh uses
 # the same.
-export CARGO_FLAGS = --workspace --features toy/wamr
+export CARGO_FLAGS = --workspace --features toy/swasm
 # The configuration is also that of toy/web, where Deno does not find it.
 DENO_FLAGS = --config web/deno.json --frozen
 DENO_DIRS = web toy/web
 
 .PHONY: check test test-musl test-web test-web-release measure coverage
 
-# The formatters, the lints, and the builds with other features: WAMR alone, and
-# what a browser runs, which has neither WAMR nor wasmtime.
+# The formatters, the lints, and the builds with other features: swasm alone, and
+# what a browser runs, which has neither swasm nor wasmtime.
 check:
 	cargo fmt --all -- --check
 	cargo clippy $(CARGO_FLAGS) --all-targets -- -D warnings
@@ -25,7 +25,7 @@ check:
 test:
 	cargo test $(CARGO_FLAGS)
 
-# WAMR in the static programs of Linux, those of aarch64 under qemu.
+# swasm in the static programs of Linux, those of aarch64 under qemu.
 test-musl:
 	cargo test $(CARGO_FLAGS) --no-default-features \
 	--target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
@@ -52,14 +52,14 @@ test-web-release:
 	TOY_RELEASE=1 TOY_EXAMPLES=$(TARGET_DIR)/release-web \
 	deno test $(DENO_FLAGS) -A toy/web/cells_test.ts
 
-# The time and the memory of a session, on wasmtime, on WAMR, in Deno and, if CHROMIUM
-# names a browser, in a page.
+# The time and the memory of a session, on wasmtime, on swasm, in Deno and, if
+# CHROMIUM names a browser, in a page.
 measure:
 	cargo build -q --release -p toy --no-default-features --target $(WASM_TARGET)
-	cargo build -q --release -p toy --features wamr --example measure
-	cargo run -q --release -p toy --features wamr --example measure -- drc
-	cargo run -q --release -p toy --features wamr --example measure -- copying
-	cargo run -q --release -p toy --features wamr --example measure -- wamr
+	cargo build -q --release -p toy --features swasm --example measure
+	cargo run -q --release -p toy --features swasm --example measure -- drc
+	cargo run -q --release -p toy --features swasm --example measure -- copying
+	cargo run -q --release -p toy --features swasm --example measure -- swasm
 	TOY_WASM=$(TARGET_DIR)/$(WASM_TARGET)/release/toy.wasm \
 	deno run $(DENO_FLAGS) -A toy/web/measure.ts
 

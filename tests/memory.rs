@@ -1,16 +1,16 @@
 //! The memory of the process is what this test looks at, so it has a binary of
 //! its own.
-#![cfg(feature = "wamr")]
+#![cfg(feature = "swasm")]
 
 mod common;
 
 use common::Engine;
-use srepl::runtime::wamr::Wamr;
+use srepl::runtime::swasm::Swasm;
 use srepl::session::{Cell, Ended, Session};
 
 /// Runs a session whose cells return, trap, do not start and do not link.
 fn session() {
-    let (runtime, output) = Wamr::with_output();
+    let (runtime, output) = Swasm::with_output();
     let mut session = Session::new(runtime);
     for module in [
         r#"(type $t (struct (field i64))) (global $g (mut (ref null $t)) (ref.null $t))

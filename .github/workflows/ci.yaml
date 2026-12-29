@@ -18,9 +18,8 @@ permissions:
   contents: read
 
 jobs:
-  # The targets that the programs that use srepl release, with wasmtime only,
-  # since the source of WAMR is in a private repository. `make check` and the
-  # tests with WAMR run on the machine of the developer.
+  # The targets that the programs that use srepl release, with wasmtime only.
+  # `make check` and the tests with swasm run on the machine of the developer.
   test:
     name: Test (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
@@ -52,8 +51,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The flake is only for x86_64 Linux and needs a private repository, so
-      # only the version of Rust comes from it.
+      # The flake is only for x86_64 Linux, so only the version of Rust comes
+      # from it.
       - name: Install Rust
         run: |
           version=$(sed -n 's/.*rust-bin\.stable\."\([0-9.]*\)".*/\1/p' flake.nix)

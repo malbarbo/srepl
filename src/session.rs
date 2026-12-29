@@ -23,7 +23,7 @@
 //! - It calls `env.check_interrupt`, `[] -> [i32]`, at the entry of a function
 //!   and at the head of a loop, through a counter, and executes `unreachable`
 //!   when the answer is 1. In a browser nothing else stops a cell, and neither
-//!   does on WAMR, but for `Wamr::stopper`.
+//!   does on swasm, but for `Swasm::stopper`.
 //! - It exits with a code from 0 to 125.
 //! - It gives its name in the name section, without a `.`, an `@` or an end of
 //!   line, so that the frames of a [`Trap`] say which cell they are in. Firefox
@@ -176,14 +176,14 @@ mod tests {
     }
 
     /// Stops the run after the first call, as a Ctrl-C between two cells does.
-    #[cfg(any(feature = "native", feature = "wamr"))]
+    #[cfg(any(feature = "native", feature = "swasm"))]
     struct StopAfterFirst<R> {
         inner: R,
         stop: fn(&R),
         calls: usize,
     }
 
-    #[cfg(any(feature = "native", feature = "wamr"))]
+    #[cfg(any(feature = "native", feature = "swasm"))]
     impl<R: Runtime> Runtime for StopAfterFirst<R> {
         type Instance = R::Instance;
         type Export = R::Export;
@@ -214,7 +214,7 @@ mod tests {
         }
     }
 
-    #[cfg(any(feature = "native", feature = "wamr"))]
+    #[cfg(any(feature = "native", feature = "swasm"))]
     fn a_stop_between_two_cells_stops_the_second<R: Runtime>(inner: R, stop: fn(&R)) {
         use crate::runtime::TrapKind;
         let mut session = Session::new(StopAfterFirst {
@@ -243,24 +243,24 @@ mod tests {
         a_stop_between_two_cells_stops_the_second(runtime, Wasmtime::stop);
     }
 
-    #[cfg(feature = "wamr")]
+    #[cfg(feature = "swasm")]
     #[test]
-    fn a_stop_between_two_cells_on_wamr() {
-        use crate::runtime::wamr::{Options, Wamr};
-        let runtime = Wamr::new(Options::inherit_stdio().unwrap()).unwrap();
-        a_stop_between_two_cells_stops_the_second(runtime, Wamr::stop);
+    fn a_stop_between_two_cells_on_swasm() {
+        use crate::runtime::swasm::{Options, Swasm};
+        let runtime = Swasm::new(Options::inherit_stdio().unwrap()).unwrap();
+        a_stop_between_two_cells_stops_the_second(runtime, Swasm::stop);
     }
 
-    #[cfg(feature = "wamr")]
+    #[cfg(feature = "swasm")]
     #[test]
     fn the_language_gives_functions_to_cells_with_a_memory_each() {
-        use crate::runtime::wamr::{HostFunction, Options, Wamr};
+        use crate::runtime::swasm::{HostFunction, Options, Swasm};
         let write = |memory: &mut [u8], output: &mut Vec<u8>, (start, size): (i32, i32)| {
             output.extend(&memory[start as usize..][..size as usize]);
             Ok(())
         };
         let write = HostFunction::new("lang", "write", write);
-        let runtime = Wamr::with_host(Vec::new(), Options::default(), vec![write], |_, _| Ok(()));
+        let runtime = Swasm::with_host(Vec::new(), Options::default(), vec![write], |_, _| Ok(()));
         let mut session = Session::new(runtime.unwrap());
         // The second writes from its memory, and from that of the first through
         // a function.

@@ -1,6 +1,6 @@
 //! What a list of phrases that all return does not test: the inputs that fail,
 //! and the prompt.
-#![cfg(any(feature = "native", feature = "wamr"))]
+#![cfg(any(feature = "native", feature = "swasm"))]
 
 #[path = "../../tests/common/mod.rs"]
 mod common;
@@ -39,9 +39,9 @@ impl Tested for srepl::runtime::native::Wasmtime {
     const ALL_FRAMES: bool = true;
 }
 
-#[cfg(feature = "wamr")]
-impl Tested for srepl::runtime::wamr::Wamr {
-    const ARGS: &[&str] = &["--wamr"];
+#[cfg(feature = "swasm")]
+impl Tested for srepl::runtime::swasm::Swasm {
+    const ARGS: &[&str] = &["--swasm"];
     const ALL_FRAMES: bool = false;
 }
 
@@ -262,22 +262,15 @@ fn the_prompt_reads_inputs_and_commands<E: Tested>() {
 
 /// The calls are on the main thread of the binary, whose stack is not that of
 /// the threads of the other tests.
-// A known failure on musl: WAMR takes 128 KiB for the stack of the main thread.
-// When it passes, this test fails, and the `should_panic` goes. It passes on
-// aarch64 under qemu, which maps the whole stack at the start.
-#[cfg(feature = "wamr")]
+#[cfg(feature = "swasm")]
 #[test]
-#[cfg_attr(
-    all(target_arch = "x86_64", target_env = "musl"),
-    should_panic(expected = "stack overflow")
-)]
-fn cells_call_each_other_400_deep_on_wamr() {
+fn cells_call_each_other_400_deep_on_swasm() {
     let mut input = "def f0(x: Int) -> Int = x + 1\n".to_string();
     for i in 1..400 {
         let before = i - 1;
         input += &format!("def f{i}(x: Int) -> Int = f{before}(x) + 1\n");
     }
-    let (out, err, _) = prompt::<srepl::runtime::wamr::Wamr>(&(input + "f399(0)\n"));
+    let (out, err, _) = prompt::<srepl::runtime::swasm::Swasm>(&(input + "f399(0)\n"));
     assert_eq!((out.as_str(), err.as_str()), ("400\n", ""));
 }
 

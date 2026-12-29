@@ -1,7 +1,7 @@
-//! Measures a session on wasmtime or on WAMR: the time of an input, from its text to the
+//! Measures a session on wasmtime or on swasm: the time of an input, from its text to the
 //! end of its cell, the memory of a session of many, and garbage with cycles.
 //!
-//! `cargo run --release -p toy --features wamr --example measure -- drc|copying|wamr`
+//! `cargo run --release -p toy --features swasm --example measure -- drc|copying|swasm`
 //!
 //! The first two are the collectors of wasmtime.
 
@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use srepl::runtime::native::wasmtime_wasi::WasiCtxBuilder;
 use srepl::runtime::native::{Collector, Options, Wasmtime};
-use srepl::runtime::{Import, Runtime, wamr};
+use srepl::runtime::{Import, Runtime, swasm};
 use srepl::session::{Cell, Ended, Session};
 use toy::repl::Toy;
 use wasm_encoder::{
@@ -78,18 +78,18 @@ fn main() -> Result<(), Box<dyn Error>> {
         Some("drc") => measure(wasmtime(Collector::Drc)),
         Some("copying") => measure(wasmtime(Collector::Copying)),
         // What the cells write goes nowhere, as on wasmtime.
-        Some("wamr") => measure(|| {
-            let wasi = wamr::Wasi {
+        Some("swasm") => measure(|| {
+            let wasi = swasm::Wasi {
                 stdout: File::options().write(true).open("/dev/null")?,
-                ..wamr::Wasi::inherit_stdio()?
+                ..swasm::Wasi::inherit_stdio()?
             };
-            let options = wamr::Options {
+            let options = swasm::Options {
                 wasi: Some(wasi),
-                ..wamr::Options::default()
+                ..swasm::Options::default()
             };
-            Ok(wamr::Wamr::new(options)?)
+            Ok(swasm::Swasm::new(options)?)
         }),
-        _ => Err("the runtime is `drc`, `copying` or `wamr`".into()),
+        _ => Err("the runtime is `drc`, `copying` or `swasm`".into()),
     }
 }
 

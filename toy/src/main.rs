@@ -1,7 +1,7 @@
 //! The prompt of the toy language: it reads inputs from stdin, a line each, or
 //! more while a parenthesis is open.
 //!
-//! `--wamr` runs the cells on WAMR, in a build that has another runtime too.
+//! `--swasm` runs the cells on swasm, in a build that has another runtime too.
 
 use std::error::Error;
 use std::io::{self, BufRead};
@@ -22,10 +22,10 @@ fn wasmtime() -> Result<impl Runtime, Box<dyn Error>> {
     Ok(runtime)
 }
 
-#[cfg(feature = "wamr")]
-fn wamr() -> Result<impl Runtime, Box<dyn Error>> {
-    use srepl::runtime::wamr::{Options, Wamr};
-    let runtime = Wamr::new(Options::inherit_stdio()?)?;
+#[cfg(feature = "swasm")]
+fn swasm() -> Result<impl Runtime, Box<dyn Error>> {
+    use srepl::runtime::swasm::{Options, Swasm};
+    let runtime = Swasm::new(Options::inherit_stdio()?)?;
     runtime.stop_on_ctrl_c();
     Ok(runtime)
 }
@@ -36,10 +36,10 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
     match args[..] {
         #[cfg(feature = "native")]
         [] => repl(wasmtime()?),
-        #[cfg(all(feature = "wamr", not(feature = "native")))]
-        [] => repl(wamr()?),
-        #[cfg(feature = "wamr")]
-        ["--wamr"] => repl(wamr()?),
+        #[cfg(all(feature = "swasm", not(feature = "native")))]
+        [] => repl(swasm()?),
+        #[cfg(feature = "swasm")]
+        ["--swasm"] => repl(swasm()?),
         #[cfg(target_family = "wasm")]
         [] => repl(srepl::runtime::host::Host::default()),
         _ => Err(format!("this build of the toy does not take {args:?}").into()),

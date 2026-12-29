@@ -1,16 +1,16 @@
 //! What a session asks of the engine that runs its cells.
 //!
-//! `native` is the one on wasmtime, `wamr` the one on the interpreter of WAMR,
+//! `native` is the one on wasmtime, `swasm` the one on the interpreter of swasm,
 //! and `host` the one of an engine that is a wasm module.
 
-#[cfg(any(feature = "native", feature = "wamr"))]
+#[cfg(any(feature = "native", feature = "swasm"))]
 mod ctrl_c;
 #[cfg(target_family = "wasm")]
 pub mod host;
 #[cfg(feature = "native")]
 pub mod native;
-#[cfg(feature = "wamr")]
-pub mod wamr;
+#[cfg(feature = "swasm")]
+pub mod swasm;
 
 use std::fmt;
 
@@ -28,8 +28,8 @@ pub trait Runtime {
 
     /// Begins a run of the user. A Stop that came before is forgotten, and one
     /// that comes from here on stops the code of any instantiation and call,
-    /// until the next `start`. In a browser and on WAMR it stops only code that
-    /// asks `env.check_interrupt`, but for the stop of `Wamr::stopper`. Nothing
+    /// until the next `start`. In a browser and on swasm it stops only code that
+    /// asks `env.check_interrupt`, but for the stop of `Swasm::stopper`. Nothing
     /// runs before the first one.
     fn start(&mut self);
 
@@ -104,9 +104,9 @@ pub struct Trap {
     pub message: String,
     /// The calls that were running, innermost first. In a browser, the calls of
     /// the engine that ran the cell come after those of the cell, and the
-    /// browser can leave out the last ones. WAMR leaves out those after the
+    /// browser can leave out the last ones. swasm leaves out those after the
     /// first 1,024. It has those of the functions of the host too, and none for
-    /// an exception that nothing caught or for a stop of `Wamr::stopper`.
+    /// an exception that nothing caught or for a stop of `Swasm::stopper`.
     pub frames: Vec<Frame>,
 }
 
@@ -150,8 +150,8 @@ pub struct Frame {
     pub func: Option<String>,
     /// The index of the function in the module.
     pub index: Option<u32>,
-    /// The offset of the code in the bytes of the module. WAMR and Safari do not say
-    /// it.
+    /// The offset of the code in the bytes of the module. swasm and Safari do not
+    /// say it.
     pub offset: Option<usize>,
 }
 
@@ -176,7 +176,7 @@ pub(crate) fn import_names(wasm: &[u8]) -> Result<Vec<(&str, &str)>, Why> {
 }
 
 /// A cell for the tests of a Stop. It writes a byte, and then asks at each turn.
-#[cfg(all(test, any(feature = "native", feature = "wamr")))]
+#[cfg(all(test, any(feature = "native", feature = "swasm")))]
 const LOOP: &str = r#"(module $forever
     (import "wasi_snapshot_preview1" "fd_write"
         (func $write (param i32 i32 i32 i32) (result i32)))

@@ -40,9 +40,9 @@ default = ["native"]
 # The runtime on wasmtime. An engine that is a wasm module turns it off, and
 # runs its cells with the wasm of its host.
 native = ["dep:libc", "dep:wasmtime", "dep:wasmtime-wasi", "dep:windows-sys"]
-# The runtime on the interpreter of WAMR, only for Linux on x86_64 and aarch64.
-# It needs cmake and the source of WAMR in WAMR_DIR.
-wamr = ["dep:cc", "dep:libc"]
+# The runtime on the interpreter of swasm, only for Linux on x86_64 and aarch64.
+# It needs a C compiler.
+swasm = ["dep:libc", "dep:swasm"]
 
 [dependencies]
 # Lists the imports of a cell in their order.
@@ -51,6 +51,8 @@ wasmparser = { version = "0.254", default-features = false, features = ["std"] }
 wasmtime = { version = "48.0.3", default-features = false, features = ["runtime", "std", "cranelift", "gc", "gc-drc", "gc-copying", "parallel-compilation"], optional = true }
 # The WASI of the cells.
 wasmtime-wasi = { version = "48.0.3", default-features = false, features = ["p1"], optional = true }
+# Runs the cells with nothing to compile before.
+swasm = { path = "../swasm", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 # The handler of Ctrl-C.
@@ -59,10 +61,6 @@ libc = { version = "0.2", optional = true }
 [target.'cfg(windows)'.dependencies]
 # The handler of Ctrl-C.
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"], optional = true }
-
-[build-dependencies]
-# Finds the C compiler of the target, which builds WAMR.
-cc = { version = "1.1", default-features = false, optional = true }
 
 [dev-dependencies]
 # The tests write their cells in the text format. The version of the

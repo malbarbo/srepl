@@ -37,16 +37,16 @@ mod native {
     }
 }
 
-#[cfg(feature = "wamr")]
-mod wamr {
+#[cfg(feature = "swasm")]
+mod swasm {
     use super::{Engine, Output};
-    use srepl::runtime::wamr::{Options, Wamr, Wasi};
+    use srepl::runtime::swasm::{Options, Swasm, Wasi};
     use std::fs::{self, File};
     use std::io::{Read, Seek};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    impl Engine for Wamr {
-        fn with_output() -> (Wamr, Output) {
+    impl Engine for Swasm {
+        fn with_output() -> (Swasm, Output) {
             let (stdout, output) = file();
             let wasi = Wasi {
                 stdout,
@@ -56,7 +56,7 @@ mod wamr {
                 wasi: Some(wasi),
                 ..Options::default()
             };
-            (Wamr::new(options).expect("WAMR starts"), output)
+            (Swasm::new(options).expect("swasm starts"), output)
         }
     }
 
@@ -93,11 +93,11 @@ macro_rules! on_each_runtime {
                 super::$case::<srepl::runtime::native::Wasmtime>();
             })*
         }
-        #[cfg(feature = "wamr")]
-        mod wamr {
+        #[cfg(feature = "swasm")]
+        mod swasm {
             $(#[test]
             fn $case() {
-                super::$case::<srepl::runtime::wamr::Wamr>();
+                super::$case::<srepl::runtime::swasm::Swasm>();
             })*
         }
     };

@@ -1,6 +1,6 @@
 //! What a runtime does for a session, on each runtime, with modules written by
 //! hand.
-#![cfg(any(feature = "native", feature = "wamr"))]
+#![cfg(any(feature = "native", feature = "swasm"))]
 
 #[path = "../common/mod.rs"]
 mod common;
@@ -36,13 +36,13 @@ impl Tested for srepl::runtime::native::Wasmtime {
     }
 }
 
-#[cfg(feature = "wamr")]
-impl Tested for srepl::runtime::wamr::Wamr {
+#[cfg(feature = "swasm")]
+impl Tested for srepl::runtime::swasm::Swasm {
     const IMPORT: &str = "`repl.x`";
     const WRONG_RUN: &str = "0 parameters and 1 results";
 
     fn small() -> Self {
-        use srepl::runtime::wamr::Options;
+        use srepl::runtime::swasm::Options;
         let options = Options {
             max_wasm_stack: 64 << 10,
             ..Options::inherit_stdio().unwrap()

@@ -259,17 +259,14 @@ it modules and names.
 
 - `src/runtime.rs`: the trait of the engine that runs the cells.
   `src/runtime/native.rs` is the one on wasmtime, behind the feature
-  `native`. `src/runtime/wamr.rs` is the one on the interpreter of WAMR, behind
-  the feature `wamr`. `src/runtime/host.rs` is the one of an engine that is a
+  `native`. `src/runtime/swasm.rs` is the one on the interpreter of swasm,
+  behind the feature `swasm`. `src/runtime/host.rs` is the one of an engine that is a
   wasm module, on the host in `web/`.
 - `web/`: the host that runs the modules of an engine in a browser, in
   TypeScript, with its tests in `web/tests/`. `docs/host.md` is its contract. A
   page imports it from a commit of this repository, and nothing in it names a
   page or a language. `web/deno.json` is the configuration of all the TypeScript
   here, also of `toy/web/`.
-- `wamr/`, which `build.rs` calls: builds WAMR, from the source in `WAMR_DIR`. The flake
-  gives it, from a fork in a private repository. To change both at once, set
-  `WAMR_DIR` to a local copy before `nix develop`.
 - `src/session.rs`: links and runs the cells. Its doc is the contract of a
   cell.
 - `src/shell.rs`: the `:` commands, over a trait that a language implements.
@@ -293,13 +290,13 @@ web/deno.json web` runs after a change to the imports of `web/deno.json`.
 
 `nix develop` gives the tools. In it:
 
-- `make check` runs the formatters and the lints, also of the builds for WAMR
+- `make check` runs the formatters and the lints, also of the builds for swasm
   alone and for the browser.
 - `make test` runs the default tests.
-- `make test-musl` runs the tests with WAMR alone in the static programs of
-  x86_64 and aarch64 Linux, the second under qemu. It takes a minute and a half
-  with its build. Run it after a change to `wamr/`, `src/runtime/wamr.rs` or the
-  flake, and at the end of a plan.
+- `make test-musl` runs the tests with swasm alone in the static programs of
+  x86_64 and aarch64 Linux, the second under qemu. It takes about two minutes
+  with its build. Run it after a change to `src/runtime/swasm.rs`, to swasm or to
+  the flake, and at the end of a plan.
 - `make test-web` runs the tests of the host, and the toy on it, in Deno, and
   some of them also in a page, if `CHROMIUM` names a browser. It takes a few
   seconds after a build of its own. Run it after a change to the host, the
@@ -308,13 +305,13 @@ web/deno.json web` runs after a change to the imports of `web/deno.json`.
   release build after `wasm-opt -Oz`, in Deno and in the page. Run it after a
   change to `src/runtime/host/functions.rs`, and at the end of a plan.
 - `make measure` shows the time and the memory of a session on wasmtime, on
-  WAMR, in Deno and, if `CHROMIUM` names a browser, in a page. The time changes
+  swasm, in Deno and, if `CHROMIUM` names a browser, in a page. The time changes
   a lot with the load of the machine.
 - `make coverage` runs them again and fails under the minimum line coverage,
   which is 80%.
 
 `.github/workflows/ci.yaml` runs `cargo test` on Linux with musl, Windows and
-macOS, at each push. It has wasmtime only, since the source of WAMR is private.
+macOS, at each push. It has wasmtime only.
 On Linux it also runs `make test-web`, with the version of Deno of the flake,
 which the workflow names.
 
@@ -326,19 +323,17 @@ which the workflow names.
 
 ### Exceptions
 
-The workflow of GitHub does not use the flake, which is only for x86_64 Linux and
-needs a private repository. It takes the version of Rust from `flake.nix`, and
-the C compiler from the machine that runs it.
+The workflow of GitHub does not use the flake, which is only for x86_64 Linux. It
+takes the version of Rust from `flake.nix`, and the C compiler from the machine that runs it.
 
-`unsafe` is used in four places:
+`unsafe` is used in three places:
 
 - `src/runtime/ctrl_c.rs`, since the handler of a signal is installed with a C
   call;
 - `src/runtime/host.rs` and `src/runtime/host/functions.rs`, since the imports of
   the host take pointers, and the functions of a language are exports, whose
   guard needs volatile reads and writes;
-- `src/page.rs`, since the exports that a page calls take pointers;
-- `src/runtime/wamr.rs`, since the functions of WAMR are C functions.
+- `src/page.rs`, since the exports that a page calls take pointers.
 
 ### Commits
 

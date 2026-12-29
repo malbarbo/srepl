@@ -4,7 +4,7 @@
     reason = "the handler of a signal is installed with a C call"
 )]
 
-#[cfg(feature = "wamr")]
+#[cfg(feature = "swasm")]
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -15,7 +15,7 @@ pub(super) enum Target {
     #[cfg(feature = "native")]
     Engine(wasmtime::Engine),
     /// The code that looks at a flag, which becomes `true`.
-    #[cfg(feature = "wamr")]
+    #[cfg(feature = "swasm")]
     Flag(Arc<AtomicBool>),
 }
 
@@ -33,7 +33,7 @@ fn ctrl_c() {
         match target {
             #[cfg(feature = "native")]
             Target::Engine(engine) => engine.increment_epoch(),
-            #[cfg(feature = "wamr")]
+            #[cfg(feature = "swasm")]
             Target::Flag(flag) => flag.store(true, Ordering::Relaxed),
         }
     }
