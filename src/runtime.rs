@@ -76,8 +76,9 @@ pub enum Why {
         /// Its name.
         name: String,
     },
-    /// A runtime that reached a limit of its own and takes no more modules,
-    /// whatever they are. Nothing of the module ran. The text says which limit.
+    /// A runtime that had no memory for the module, or reached a limit of its own.
+    /// Nothing of the module ran. A smaller one can still fit on swasm, and none
+    /// on wasmtime. The text says what was full.
     Full(String),
 }
 

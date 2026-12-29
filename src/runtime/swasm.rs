@@ -39,8 +39,7 @@ impl<T: 'static> Swasm<T> {
         mut functions: Vec<HostFunction<T>>,
         overflow: impl Fn(&mut T, &Trap) -> Result<(), Exit> + 'static,
     ) -> Result<Swasm<T>, StartError> {
-        let on_overflow =
-            move |state: &mut T, trap: &::swasm::Trap| overflow(state, &trap.clone().into());
+        let on_overflow = move |state: &mut T, trap: ::swasm::Trap| overflow(state, &trap.into());
         for function in [
             HostFunction::stop_asked("env", "check_interrupt"),
             HostFunction::catch_overflow("env", "wasm_try", on_overflow),
@@ -175,7 +174,7 @@ impl From<::swasm::TrapKind> for TrapKind {
 
 #[cfg(test)]
 mod tests {
-    use super::super::LOOP;
+    use super::super::{LOOP, import_names};
     use super::*;
     use std::fs::File;
     use std::io::{self, Read};
@@ -191,11 +190,11 @@ mod tests {
         runtime
     }
 
-    /// Instantiates `wat`, whose `imports` imports are of the host, and calls
-    /// its `run`.
-    fn run<T>(runtime: &mut Swasm<T>, imports: usize, wat: &str) -> Result<(), Why> {
+    /// Instantiates `wat`, whose imports are of the host, and calls its `run`.
+    fn run<T>(runtime: &mut Swasm<T>, wat: &str) -> Result<(), Why> {
         let wasm = wat::parse_str(wat).unwrap();
-        let instance = runtime.instantiate(&wasm, &vec![Import::Host; imports])?;
+        let imports = vec![Import::Host; import_names(&wasm)?.len()];
+        let instance = runtime.instantiate(&wasm, &imports)?;
         let run = runtime.export(&instance, "run").unwrap();
         runtime.call(&run)
     }
@@ -229,7 +228,7 @@ mod tests {
                 reader.read_exact(&mut [0]).unwrap();
                 flag.store(true, Ordering::Relaxed);
             });
-            trap(run(&mut runtime, 2, LOOP))
+            trap(run(&mut runtime, LOOP))
         });
         assert_eq!(trap.kind, TrapKind::Interrupt);
         let spin = Frame {
@@ -240,7 +239,7 @@ mod tests {
         };
         assert_eq!(trap.frames, [spin]);
         runtime.start();
-        assert_eq!(run(&mut runtime, 0, EMPTY), Ok(()));
+        assert_eq!(run(&mut runtime, EMPTY), Ok(()));
     }
 
     #[test]
@@ -258,12 +257,12 @@ mod tests {
             }
         });
         let spin = r#"(module (func (export "run") (loop $l (br $l))))"#;
-        let result = run(&mut runtime, 0, spin);
+        let result = run(&mut runtime, spin);
         ended.store(true, Ordering::Relaxed);
         thread.join().unwrap();
         assert_eq!(trap(result).kind, TrapKind::Interrupt);
         runtime.start();
-        assert_eq!(run(&mut runtime, 0, EMPTY), Ok(()));
+        assert_eq!(run(&mut runtime, EMPTY), Ok(()));
     }
 
     #[test]
@@ -281,7 +280,7 @@ mod tests {
         runtime.start();
         let wat = r#"(module (import "env" "check_interrupt" (func $f (result i32)))
             (func (export "run") (if (i32.ne (call $f) (i32.const 6)) (then unreachable))))"#;
-        assert_eq!(run(&mut runtime, 1, wat), Ok(()));
+        assert_eq!(run(&mut runtime, wat), Ok(()));
         assert_eq!(*runtime.state_mut(), 6);
     }
 
@@ -307,7 +306,7 @@ mod tests {
                 (if (i32.ne (call $try (ref.func $f) (ref.null any)) (i32.const 1))
                     (then unreachable))
                 (drop (call $try (ref.func $f) (ref.null any))) unreachable))"#;
-        assert_eq!(run(&mut runtime, 1, wat), Err(Why::Exit(9)));
+        assert_eq!(run(&mut runtime, wat), Err(Why::Exit(9)));
         let overflows = runtime.state_mut();
         assert_eq!(overflows.len(), 2);
         for trap in &*overflows {
@@ -334,6 +333,6 @@ mod tests {
             (func (export "run")
                 (global.set $a (array.new_default $big (i32.const 0x4000000)))
                 (drop (array.new_default $big (i32.const 0x4000000)))))"#;
-        assert_eq!(trap(run(&mut new(), 0, wat)).kind, TrapKind::FullHeap);
+        assert_eq!(trap(run(&mut new(), wat)).kind, TrapKind::FullHeap);
     }
 }
