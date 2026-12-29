@@ -12,8 +12,8 @@ with the `Session` of `src/session.rs`, whose doc says what a cell is. The
 module runs on wasmtime, on the interpreter of swasm, or on the wasm of a browser.
 swasm starts a cell sooner and runs its code slower. It is behind the feature
 `swasm`, for Linux on x86_64 and aarch64, with glibc or musl. It needs a C
-compiler, and its source in a directory `swasm` beside this one. `toy/` is a small
-language that does all of it: `cargo run -p toy` starts its REPL.
+compiler. `toy/` is a small language that does all of it: `cargo run -p toy` starts
+its REPL.
 
 ## License
 

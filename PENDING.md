@@ -9,7 +9,6 @@ What is open, one line each, with where its detail lives.
 - runtime: on swasm a tail call from a cell to another takes native stack, so two cells that tail call each other end in a stack overflow. It is in the `PENDING.md` of swasm.
 - runtime: on swasm a function that a cell imports under a supertype of its type loses its own, and a cast to it in a third cell fails. It is in the `PENDING.md` of swasm.
 - runtime: swasm does not build for Windows and macOS, which sgleam and spython also release. What an experiment with WAMR, where swasm comes from, found about them is in `plans/003-wamr-on-the-released-targets.md`.
-- runtime: swasm is a dependency by a local path, so the workflow of GitHub can not build srepl. It becomes a git one when swasm is published, and before this goes to `main`.
 - web: `make test-web-release` failed once, on 2026-12-28, with `error: Test failed`, while `make test-web` ran beside it on a loaded machine. The name of the test was not kept. It did not fail again in 250 runs, also in the same conditions. Keep the whole output if it does.
 - session: the test `the_time_is_that_of_the_calls` fails if two calls of 5 ms take more than 200 ms, which a loaded machine may do. It was never seen failing.
 - page: the page of simplecode has to be published with srepl at 0bfe7aa or later before any engine imports `wasm_trace`, or the engine does not start there.
