@@ -4,6 +4,20 @@
 //! Only the `env.check_interrupt` of a cell sees the Ctrl-C of
 //! [`Swasm::stop_on_ctrl_c`]. [`Swasm::stopper`] also ends a loop that does not
 //! ask.
+//!
+//! What a cell or a program has on wasmtime and not here:
+//!
+//! - SIMD, more than one memory and a 64-bit memory, which end in
+//!   [`Why::Broken`];
+//! - a heap of more than 1 GiB;
+//! - a stack of [`Options`] for the calls between cells, which take that of the
+//!   thread: a recursion between two cells ends before 4,000 calls on a thread of
+//!   2 MiB;
+//! - all the frames of a trap, with their offsets. Here they are at most 1,024,
+//!   and none for an exception that nothing caught;
+//! - a buffer in memory as the stdout, which is a `File`, and a directory whose
+//!   path has `::` or is not UTF-8;
+//! - a runtime that is `Send`.
 
 use std::cell::RefMut;
 

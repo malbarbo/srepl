@@ -258,10 +258,10 @@ it modules and names.
 ### Layout
 
 - `src/runtime.rs`: the trait of the engine that runs the cells.
-  `src/runtime/wasmtime.rs` is the one on wasmtime, behind the feature
-  `wasmtime`. `src/runtime/swasm.rs` is the one on the interpreter of swasm,
-  behind the feature `swasm`. `src/runtime/host.rs` is the one of an engine that is a
-  wasm module, on the host in `web/`.
+  `src/runtime/swasm.rs` is the one on the interpreter of swasm, the default,
+  behind the feature `swasm`. `src/runtime/wasmtime.rs` is the one on wasmtime,
+  behind the feature `wasmtime`, which is off. `src/runtime/host.rs` is the one
+  of an engine that is a wasm module, on the host in `web/`.
 - `web/`: the host that runs the modules of an engine in a browser, in
   TypeScript, with its tests in `web/tests/`. `docs/host.md` is its contract. A
   page imports it from a commit of this repository, and nothing in it names a
@@ -290,9 +290,10 @@ web/deno.json web` runs after a change to the imports of `web/deno.json`.
 
 `nix develop` gives the tools. In it:
 
-- `make check` runs the formatters and the lints, also of the builds for swasm
-  alone and for the browser.
-- `make test` runs the default tests.
+- `make check` runs the formatters and the lints, also of the builds with
+  swasm alone, with wasmtime alone and for the browser.
+- `make test` runs the default tests, on both runtimes. A plain `cargo test
+  --workspace` runs them on swasm alone.
 - `make test-musl` runs the tests with swasm alone in the static programs of
   x86_64 and aarch64 Linux, the second under qemu. It takes about two minutes
   with its build. Run it after a change to `src/runtime/swasm.rs`, to swasm or to
@@ -311,9 +312,9 @@ web/deno.json web` runs after a change to the imports of `web/deno.json`.
   which is 80%.
 
 `.github/workflows/ci.yaml` runs `cargo test` on Linux with musl, Windows and
-macOS, at each push. It has wasmtime only.
-On Linux it also runs `make test-web`, with the version of Deno of the flake,
-which the workflow names.
+macOS, at each push. On Linux it has both runtimes, and on the others wasmtime
+alone, since swasm does not build there. On Linux it also runs `make test-web`,
+with the version of Deno of the flake, which the workflow names.
 
 ### Conventions in the code
 

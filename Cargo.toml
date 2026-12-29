@@ -36,13 +36,13 @@ publish = false
 workspace = true
 
 [features]
-default = ["wasmtime"]
-# The runtime on wasmtime. An engine that is a wasm module turns it off, and
-# runs its cells with the wasm of its host.
-wasmtime = ["dep:libc", "dep:wasmtime", "dep:wasmtime-wasi", "dep:windows-sys"]
+default = ["swasm"]
 # The runtime on the interpreter of swasm, only for Linux on x86_64 and aarch64.
-# It needs a C compiler.
+# It needs a C compiler. An engine that is a wasm module turns it off, and runs
+# its cells with the wasm of its host.
 swasm = ["dep:libc", "dep:swasm"]
+# The runtime on wasmtime, also for Windows and macOS, which turn the default off.
+wasmtime = ["dep:libc", "dep:wasmtime", "dep:wasmtime-wasi", "dep:windows-sys"]
 
 [dependencies]
 # Lists the imports of a cell in their order.

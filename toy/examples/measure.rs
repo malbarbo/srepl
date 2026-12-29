@@ -1,7 +1,7 @@
 //! Measures a session on wasmtime or on swasm: the time of an input, from its text to the
 //! end of its cell, the memory of a session of many, and garbage with cycles.
 //!
-//! `cargo run --release -p toy --features swasm --example measure -- drc|copying|swasm`
+//! `cargo run --release -p toy --features wasmtime --example measure -- drc|copying|swasm`
 //!
 //! The first two are the collectors of wasmtime.
 

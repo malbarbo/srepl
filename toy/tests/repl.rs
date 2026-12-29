@@ -35,13 +35,13 @@ trait Tested: Engine {
 
 #[cfg(feature = "wasmtime")]
 impl Tested for srepl::runtime::wasmtime::Wasmtime {
-    const ARGS: &[&str] = &[];
+    const ARGS: &[&str] = &["--wasmtime"];
     const ALL_FRAMES: bool = true;
 }
 
 #[cfg(feature = "swasm")]
 impl Tested for srepl::runtime::swasm::Swasm {
-    const ARGS: &[&str] = &["--swasm"];
+    const ARGS: &[&str] = &[];
     const ALL_FRAMES: bool = false;
 }
 

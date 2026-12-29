@@ -1,7 +1,7 @@
 //! The prompt of the toy language: it reads inputs from stdin, a line each, or
 //! more while a parenthesis is open.
 //!
-//! `--swasm` runs the cells on swasm, in a build that has another runtime too.
+//! `--wasmtime` runs the cells on wasmtime, in a build that has it.
 
 use std::error::Error;
 use std::io::{self, BufRead};
@@ -34,12 +34,12 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args[..] {
-        #[cfg(feature = "wasmtime")]
-        [] => repl(wasmtime()?),
-        #[cfg(all(feature = "swasm", not(feature = "wasmtime")))]
-        [] => repl(swasm()?),
         #[cfg(feature = "swasm")]
-        ["--swasm"] => repl(swasm()?),
+        [] => repl(swasm()?),
+        #[cfg(all(feature = "wasmtime", not(feature = "swasm")))]
+        [] => repl(wasmtime()?),
+        #[cfg(feature = "wasmtime")]
+        ["--wasmtime"] => repl(wasmtime()?),
         #[cfg(target_family = "wasm")]
         [] => repl(srepl::runtime::host::Host::default()),
         _ => Err(format!("this build of the toy does not take {args:?}").into()),
