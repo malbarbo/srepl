@@ -156,55 +156,14 @@ impl<R: Runtime> Repl for Toy<R> {
     }
 }
 
-#[cfg(all(test, feature = "wasmtime"))]
+#[cfg(all(test, any(feature = "wasmtime", feature = "swasm")))]
+#[path = "../../tests/common/mod.rs"]
+mod common;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use srepl::runtime::Import;
-    use srepl::runtime::wasmtime::wasmtime_wasi::WasiCtxBuilder;
-    use srepl::runtime::wasmtime::wasmtime_wasi::p2::pipe::MemoryOutputPipe;
-    use srepl::runtime::wasmtime::{Options, Wasmtime};
-    use srepl::session::Cell;
-    use wasm_encoder::{
-        CodeSection, EntityType, ExportKind, ExportSection, Function, FunctionSection,
-        ImportSection, Module, TypeSection, ValType,
-    };
-
-    /// A session, and its output, which has room for `capacity` bytes.
-    fn toy(capacity: usize) -> (Toy<Wasmtime>, MemoryOutputPipe) {
-        let output = MemoryOutputPipe::new(capacity);
-        let wasi = WasiCtxBuilder::new().stdout(output.clone()).build_p1();
-        let runtime = Wasmtime::new(wasi, Options::default()).expect("wasmtime starts");
-        (Toy::new(runtime).expect("the runtime runs"), output)
-    }
-
-    /// A cell that puts a letter in the line and does not end it, as one that
-    /// is stopped while it shows a value.
-    fn half_a_line() -> Cell {
-        let mut types = TypeSection::new();
-        types.ty().function([ValType::I32], []);
-        types.ty().function([], []);
-        let mut imports = ImportSection::new();
-        imports.import("repl", "rt.put", EntityType::Function(0));
-        let mut functions = FunctionSection::new();
-        functions.function(1);
-        let mut exports = ExportSection::new();
-        exports.export("run", ExportKind::Func, 1);
-        let mut run = Function::new([]);
-        run.instructions().i32_const('x' as i32).call(0).end();
-        let mut code = CodeSection::new();
-        code.function(&run);
-        let mut module = Module::new();
-        module
-            .section(&types)
-            .section(&imports)
-            .section(&functions)
-            .section(&exports)
-            .section(&code);
-        Cell {
-            wasm: module.finish(),
-            publishes: Vec::new(),
-        }
-    }
 
     /// A runtime with room for this many modules, which runs none.
     struct Room(usize);
@@ -241,26 +200,105 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_text_that_can_not_be_written_does_not_hide_the_failure() {
-        // It has no room for a byte.
-        let (mut toy, _) = toy(0);
-        toy.session.run(&[half_a_line()]);
-        let failure = toy.input("def f() -> Int = 1 + f(); f()").unwrap_err();
-        let message = failure.to_string();
-        assert!(
-            message.starts_with("stack overflow, and its output was lost: "),
-            "{message}"
-        );
-    }
+    #[cfg(any(feature = "wasmtime", feature = "swasm"))]
+    mod on_a_runtime {
+        use super::super::common::Engine;
+        use super::super::*;
+        use srepl::session::Cell;
+        use wasm_encoder::{
+            CodeSection, EntityType, ExportKind, ExportSection, Function, FunctionSection,
+            ImportSection, Module, TypeSection, ValType,
+        };
 
-    #[test]
-    fn the_text_of_an_input_that_stops_is_written() {
-        let (mut toy, output) = toy(1024);
-        let ended = toy.session.run(&[half_a_line()]);
-        assert!(matches!(ended, Ended::Returned(_)));
-        assert_eq!(output.contents(), "");
-        assert!(toy.input("fail").is_err());
-        assert_eq!(output.contents(), "x");
+        crate::on_each_runtime! {
+            a_text_that_can_not_be_written_does_not_hide_the_failure
+            the_text_of_an_input_that_stops_is_written
+        }
+
+        /// What differs from a runtime to another.
+        trait Tested: Engine {
+            /// A runtime whose stdout has no room for a byte.
+            fn with_full_output() -> Self;
+        }
+
+        #[cfg(feature = "wasmtime")]
+        impl Tested for srepl::runtime::wasmtime::Wasmtime {
+            fn with_full_output() -> Self {
+                use srepl::runtime::wasmtime::Options;
+                use srepl::runtime::wasmtime::wasmtime_wasi::WasiCtxBuilder;
+                use srepl::runtime::wasmtime::wasmtime_wasi::p2::pipe::MemoryOutputPipe;
+                let wasi = WasiCtxBuilder::new()
+                    .stdout(MemoryOutputPipe::new(0))
+                    .build_p1();
+                Self::new(wasi, Options::default()).expect("wasmtime starts")
+            }
+        }
+
+        #[cfg(feature = "swasm")]
+        impl Tested for srepl::runtime::swasm::Swasm {
+            fn with_full_output() -> Self {
+                use srepl::runtime::swasm::{Options, Wasi};
+                let full = std::fs::File::options().write(true).open("/dev/full");
+                let wasi = Wasi {
+                    stdout: full.expect("Linux has the file"),
+                    ..Wasi::inherit_stdio().expect("the process has a stdio")
+                };
+                let options = Options {
+                    wasi: Some(wasi),
+                    ..Options::default()
+                };
+                Self::new(options).expect("swasm starts")
+            }
+        }
+
+        /// A cell that puts a letter in the line and does not end it, as one that
+        /// is stopped while it shows a value.
+        fn half_a_line() -> Cell {
+            let mut types = TypeSection::new();
+            types.ty().function([ValType::I32], []);
+            types.ty().function([], []);
+            let mut imports = ImportSection::new();
+            imports.import("repl", "rt.put", EntityType::Function(0));
+            let mut functions = FunctionSection::new();
+            functions.function(1);
+            let mut exports = ExportSection::new();
+            exports.export("run", ExportKind::Func, 1);
+            let mut run = Function::new([]);
+            run.instructions().i32_const('x' as i32).call(0).end();
+            let mut code = CodeSection::new();
+            code.function(&run);
+            let mut module = Module::new();
+            module
+                .section(&types)
+                .section(&imports)
+                .section(&functions)
+                .section(&exports)
+                .section(&code);
+            Cell {
+                wasm: module.finish(),
+                publishes: Vec::new(),
+            }
+        }
+
+        fn a_text_that_can_not_be_written_does_not_hide_the_failure<E: Tested>() {
+            let mut toy = Toy::new(E::with_full_output()).expect("the runtime runs");
+            toy.session.run(&[half_a_line()]);
+            let result = toy.input("def f() -> Int = 1 + f(); f()");
+            let message = result.expect_err("the calls have no end").to_string();
+            assert!(
+                message.starts_with("stack overflow, and its output was lost: "),
+                "{message}"
+            );
+        }
+
+        fn the_text_of_an_input_that_stops_is_written<E: Tested>() {
+            let (runtime, output) = E::with_output();
+            let mut toy = Toy::new(runtime).expect("the runtime runs");
+            let ended = toy.session.run(&[half_a_line()]);
+            assert!(matches!(ended, Ended::Returned(_)));
+            assert_eq!(output.text(), "");
+            assert!(toy.input("fail").is_err());
+            assert_eq!(output.text(), "x");
+        }
     }
 }
