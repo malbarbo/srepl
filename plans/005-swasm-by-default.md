@@ -205,7 +205,7 @@ not small goes to `PENDING.md` and to the user.
 ## Decisions for the user
 
 1. The feature and the module are named `wasmtime`, and `native` goes away with
-   no alias.
+   no alias. **Accepted on 2026-12-29.**
 2. The default does not build on Windows and macOS until swasm does. **Accepted on
    2026-12-29, for now**: to make swasm work on both is the next work after this
    plan, and has a plan of its own.
