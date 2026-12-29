@@ -176,14 +176,14 @@ mod tests {
     }
 
     /// Stops the run after the first call, as a Ctrl-C between two cells does.
-    #[cfg(any(feature = "native", feature = "swasm"))]
+    #[cfg(any(feature = "wasmtime", feature = "swasm"))]
     struct StopAfterFirst<R> {
         inner: R,
         stop: fn(&R),
         calls: usize,
     }
 
-    #[cfg(any(feature = "native", feature = "swasm"))]
+    #[cfg(any(feature = "wasmtime", feature = "swasm"))]
     impl<R: Runtime> Runtime for StopAfterFirst<R> {
         type Instance = R::Instance;
         type Export = R::Export;
@@ -214,7 +214,7 @@ mod tests {
         }
     }
 
-    #[cfg(any(feature = "native", feature = "swasm"))]
+    #[cfg(any(feature = "wasmtime", feature = "swasm"))]
     fn a_stop_between_two_cells_stops_the_second<R: Runtime>(inner: R, stop: fn(&R)) {
         use crate::runtime::TrapKind;
         let mut session = Session::new(StopAfterFirst {
@@ -234,10 +234,10 @@ mod tests {
         assert!(matches!(session.run(&cells), Ended::Returned(_)));
     }
 
-    #[cfg(feature = "native")]
+    #[cfg(feature = "wasmtime")]
     #[test]
     fn a_stop_between_two_cells_on_wasmtime() {
-        use crate::runtime::native::{Options, Wasmtime, wasmtime_wasi::WasiCtxBuilder};
+        use crate::runtime::wasmtime::{Options, Wasmtime, wasmtime_wasi::WasiCtxBuilder};
         let wasi = WasiCtxBuilder::new().build_p1();
         let runtime = Wasmtime::new(wasi, Options::default()).unwrap();
         a_stop_between_two_cells_stops_the_second(runtime, Wasmtime::stop);

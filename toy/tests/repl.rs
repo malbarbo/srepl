@@ -1,6 +1,6 @@
 //! What a list of phrases that all return does not test: the inputs that fail,
 //! and the prompt.
-#![cfg(any(feature = "native", feature = "swasm"))]
+#![cfg(any(feature = "wasmtime", feature = "swasm"))]
 
 #[path = "../../tests/common/mod.rs"]
 mod common;
@@ -33,8 +33,8 @@ trait Tested: Engine {
     const ALL_FRAMES: bool;
 }
 
-#[cfg(feature = "native")]
-impl Tested for srepl::runtime::native::Wasmtime {
+#[cfg(feature = "wasmtime")]
+impl Tested for srepl::runtime::wasmtime::Wasmtime {
     const ARGS: &[&str] = &[];
     const ALL_FRAMES: bool = true;
 }

@@ -1,16 +1,16 @@
 //! What a session asks of the engine that runs its cells.
 //!
-//! `native` is the one on wasmtime, `swasm` the one on the interpreter of swasm,
+//! `wasmtime` is the one on wasmtime, `swasm` the one on the interpreter of swasm,
 //! and `host` the one of an engine that is a wasm module.
 
-#[cfg(any(feature = "native", feature = "swasm"))]
+#[cfg(any(feature = "wasmtime", feature = "swasm"))]
 mod ctrl_c;
 #[cfg(target_family = "wasm")]
 pub mod host;
-#[cfg(feature = "native")]
-pub mod native;
 #[cfg(feature = "swasm")]
 pub mod swasm;
+#[cfg(feature = "wasmtime")]
+pub mod wasmtime;
 
 use std::fmt;
 
@@ -177,7 +177,7 @@ pub(crate) fn import_names(wasm: &[u8]) -> Result<Vec<(&str, &str)>, Why> {
 }
 
 /// A cell for the tests of a Stop. It writes a byte, and then asks at each turn.
-#[cfg(all(test, any(feature = "native", feature = "swasm")))]
+#[cfg(all(test, any(feature = "wasmtime", feature = "swasm")))]
 const LOOP: &str = r#"(module $forever
     (import "wasi_snapshot_preview1" "fd_write"
         (func $write (param i32 i32 i32 i32) (result i32)))

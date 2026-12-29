@@ -1,5 +1,5 @@
 //! A Ctrl-C reaches the process, so this test has a binary of its own.
-#![cfg(all(unix, any(feature = "native", feature = "swasm")))]
+#![cfg(all(unix, any(feature = "wasmtime", feature = "swasm")))]
 
 mod common;
 
@@ -58,8 +58,8 @@ fn stops_the_last<E: Engine>(stop_on_ctrl_c: fn(&E)) {
 #[test]
 fn a_ctrl_c_stops_the_last_runtime_that_asked_for_it() {
     for _ in 0..2 {
-        #[cfg(feature = "native")]
-        stops_the_last(srepl::runtime::native::Wasmtime::stop_on_ctrl_c);
+        #[cfg(feature = "wasmtime")]
+        stops_the_last(srepl::runtime::wasmtime::Wasmtime::stop_on_ctrl_c);
         #[cfg(feature = "swasm")]
         stops_the_last(srepl::runtime::swasm::Swasm::stop_on_ctrl_c);
     }

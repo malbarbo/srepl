@@ -156,13 +156,13 @@ impl<R: Runtime> Repl for Toy<R> {
     }
 }
 
-#[cfg(all(test, feature = "native"))]
+#[cfg(all(test, feature = "wasmtime"))]
 mod tests {
     use super::*;
     use srepl::runtime::Import;
-    use srepl::runtime::native::wasmtime_wasi::WasiCtxBuilder;
-    use srepl::runtime::native::wasmtime_wasi::p2::pipe::MemoryOutputPipe;
-    use srepl::runtime::native::{Options, Wasmtime};
+    use srepl::runtime::wasmtime::wasmtime_wasi::WasiCtxBuilder;
+    use srepl::runtime::wasmtime::wasmtime_wasi::p2::pipe::MemoryOutputPipe;
+    use srepl::runtime::wasmtime::{Options, Wasmtime};
     use srepl::session::Cell;
     use wasm_encoder::{
         CodeSection, EntityType, ExportKind, ExportSection, Function, FunctionSection,

@@ -11,7 +11,7 @@ workspace = true
 
 [[example]]
 name = "measure"
-required-features = ["native", "swasm"]
+required-features = ["wasmtime", "swasm"]
 
 [[example]]
 name = "page"
@@ -24,10 +24,10 @@ crate-type = ["cdylib"]
 required-features = ["page"]
 
 [features]
-default = ["native"]
+default = ["wasmtime"]
 # The cells run on wasmtime, and not on the wasm of the host.
-native = ["srepl/native"]
-# `toy --swasm` runs the cells on swasm. Without `native`, `toy` does too.
+wasmtime = ["srepl/wasmtime"]
+# `toy --swasm` runs the cells on swasm. Without `wasmtime`, `toy` does too.
 swasm = ["srepl/swasm"]
 # Builds the examples that a page loads. Only a build for wasm turns it on, since
 # `cargo test` builds every example, and musl has no `cdylib`.

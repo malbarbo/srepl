@@ -11,10 +11,10 @@ use srepl::runtime::Runtime;
 use srepl::shell::{Enter, Shell, Status, time};
 use toy::repl::Toy;
 
-#[cfg(feature = "native")]
+#[cfg(feature = "wasmtime")]
 fn wasmtime() -> Result<impl Runtime, Box<dyn Error>> {
-    use srepl::runtime::native::{Options, Wasmtime};
-    let wasi = srepl::runtime::native::wasmtime_wasi::WasiCtxBuilder::new()
+    use srepl::runtime::wasmtime::{Options, Wasmtime};
+    let wasi = srepl::runtime::wasmtime::wasmtime_wasi::WasiCtxBuilder::new()
         .inherit_stdio()
         .build_p1();
     let runtime = Wasmtime::new(wasi, Options::default())?;
@@ -34,9 +34,9 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args[..] {
-        #[cfg(feature = "native")]
+        #[cfg(feature = "wasmtime")]
         [] => repl(wasmtime()?),
-        #[cfg(all(feature = "swasm", not(feature = "native")))]
+        #[cfg(all(feature = "swasm", not(feature = "wasmtime")))]
         [] => repl(swasm()?),
         #[cfg(feature = "swasm")]
         ["--swasm"] => repl(swasm()?),

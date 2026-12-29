@@ -17,12 +17,12 @@ impl Output {
     }
 }
 
-#[cfg(feature = "native")]
-mod native {
+#[cfg(feature = "wasmtime")]
+mod wasmtime {
     use super::{Engine, Output};
-    use srepl::runtime::native::wasmtime_wasi::WasiCtxBuilder;
-    use srepl::runtime::native::wasmtime_wasi::p2::pipe::MemoryOutputPipe;
-    use srepl::runtime::native::{Options, Wasmtime};
+    use srepl::runtime::wasmtime::wasmtime_wasi::WasiCtxBuilder;
+    use srepl::runtime::wasmtime::wasmtime_wasi::p2::pipe::MemoryOutputPipe;
+    use srepl::runtime::wasmtime::{Options, Wasmtime};
 
     impl Engine for Wasmtime {
         fn with_output() -> (Wasmtime, Output) {
@@ -86,11 +86,11 @@ mod swasm {
 #[macro_export]
 macro_rules! on_each_runtime {
     ($($case:ident)*) => {
-        #[cfg(feature = "native")]
+        #[cfg(feature = "wasmtime")]
         mod wasmtime {
             $(#[test]
             fn $case() {
-                super::$case::<srepl::runtime::native::Wasmtime>();
+                super::$case::<srepl::runtime::wasmtime::Wasmtime>();
             })*
         }
         #[cfg(feature = "swasm")]

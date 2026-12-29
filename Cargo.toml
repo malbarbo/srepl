@@ -36,10 +36,10 @@ publish = false
 workspace = true
 
 [features]
-default = ["native"]
+default = ["wasmtime"]
 # The runtime on wasmtime. An engine that is a wasm module turns it off, and
 # runs its cells with the wasm of its host.
-native = ["dep:libc", "dep:wasmtime", "dep:wasmtime-wasi", "dep:windows-sys"]
+wasmtime = ["dep:libc", "dep:wasmtime", "dep:wasmtime-wasi", "dep:windows-sys"]
 # The runtime on the interpreter of swasm, only for Linux on x86_64 and aarch64.
 # It needs a C compiler.
 swasm = ["dep:libc", "dep:swasm"]

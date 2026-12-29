@@ -9,8 +9,8 @@ use std::error::Error;
 use std::fs::File;
 use std::time::{Duration, Instant};
 
-use srepl::runtime::native::wasmtime_wasi::WasiCtxBuilder;
-use srepl::runtime::native::{Collector, Options, Wasmtime};
+use srepl::runtime::wasmtime::wasmtime_wasi::WasiCtxBuilder;
+use srepl::runtime::wasmtime::{Collector, Options, Wasmtime};
 use srepl::runtime::{Import, Runtime, swasm};
 use srepl::session::{Cell, Ended, Session};
 use toy::repl::Toy;

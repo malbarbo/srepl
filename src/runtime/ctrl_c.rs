@@ -12,7 +12,7 @@ use std::sync::{Mutex, PoisonError};
 /// What a Ctrl-C stops.
 pub(super) enum Target {
     /// The code of an engine of wasmtime, whose epoch moves.
-    #[cfg(feature = "native")]
+    #[cfg(feature = "wasmtime")]
     Engine(wasmtime::Engine),
     /// The code that looks at a flag, which becomes `true`.
     #[cfg(feature = "swasm")]
@@ -31,7 +31,7 @@ fn ctrl_c() {
         && let Some(target) = target.as_ref()
     {
         match target {
-            #[cfg(feature = "native")]
+            #[cfg(feature = "wasmtime")]
             Target::Engine(engine) => engine.increment_epoch(),
             #[cfg(feature = "swasm")]
             Target::Flag(flag) => flag.store(true, Ordering::Relaxed),

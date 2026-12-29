@@ -258,8 +258,8 @@ it modules and names.
 ### Layout
 
 - `src/runtime.rs`: the trait of the engine that runs the cells.
-  `src/runtime/native.rs` is the one on wasmtime, behind the feature
-  `native`. `src/runtime/swasm.rs` is the one on the interpreter of swasm,
+  `src/runtime/wasmtime.rs` is the one on wasmtime, behind the feature
+  `wasmtime`. `src/runtime/swasm.rs` is the one on the interpreter of swasm,
   behind the feature `swasm`. `src/runtime/host.rs` is the one of an engine that is a
   wasm module, on the host in `web/`.
 - `web/`: the host that runs the modules of an engine in a browser, in
