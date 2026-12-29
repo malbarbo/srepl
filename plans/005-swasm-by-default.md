@@ -209,7 +209,8 @@ not small goes to `PENDING.md` and to the user.
 2. The default does not build on Windows and macOS until swasm does. **Accepted on
    2026-12-29, for now**: to make swasm work on both is the next work after this
    plan, and has a plan of its own.
-3. The two limits of swasm above do not hold the change.
+3. The two limits of swasm above do not hold the change. **Accepted on
+   2026-12-29.**
 4. The workflow tests swasm on the two targets of Linux.
 5. Whether the other losses hold the change: no SIMD, a single memory of 32 bits,
    a heap of 1 GiB, calls between cells on the stack of the thread, and a runtime
