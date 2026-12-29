@@ -215,7 +215,8 @@ not small goes to `PENDING.md` and to the user.
 5. Whether the other losses hold the change: no SIMD, a single memory of 32 bits,
    a heap of 1 GiB, calls between cells on the stack of the thread, and a runtime
    that is not `Send`. No program that uses srepl meets them through the default
-   today.
+   today. **On 2026-12-29 the user put them off**: they are in `PENDING.md`, to find
+   later which are real limits and which can be fixed, and do not hold the change.
 
 ## Steps
 

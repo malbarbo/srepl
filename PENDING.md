@@ -14,3 +14,12 @@ What is open, one line each, with where its detail lives.
 - page: the page of simplecode has to be published with srepl at 0bfe7aa or later before any engine imports `wasm_trace`, or the engine does not start there.
 - toy: `cargo clippy --workspace --no-default-features --all-targets -- -D warnings` fails on Linux, since nothing calls `repl` of `toy/src/main.rs` in a build with no runtime. `make check` does not build it.
 - runtime: `cargo doc --features swasm` warns of a redundant link target in the first line of `src/runtime/swasm.rs`. `make check` does not run `cargo doc`.
+- runtime: find which of the limits of swasm in the items below are real, and which can be fixed, in swasm or here. What was measured is in "What a program loses with the default" of `plans/005-swasm-by-default.md`.
+- runtime: swasm refuses a cell with SIMD, with two memories or with a 64-bit memory, as `Why::Broken`.
+- runtime: the heap of swasm has at most 1 GiB, against 4 GiB on wasmtime. An array of 900 MiB is a `FullHeap`.
+- runtime: on swasm the calls between cells take the stack of the thread, and not that of `Options`. A recursion between two cells fails before 16,000 calls on the main thread, and before 4,000 on a thread of 2 MiB.
+- runtime: `Swasm` is not `Send`, and `Wasmtime` is.
+- runtime: on swasm a Ctrl-C ends only code that calls `env.check_interrupt`. Only `Swasm::stopper` ends a loop that does not ask.
+- runtime: on swasm a frame has no offset, a trap has at most 1,024 frames, and an exception that nothing caught or a stop of `Swasm::stopper` has none.
+- runtime: the stdin, stdout and stderr of the WASI of swasm are a `File` each, so a program can not give a buffer in memory, and the path of a directory has to be UTF-8 with no `::`.
+- runtime: code that computes for long is slower on swasm. The only number is from WAMR, 187 ms against 126 ms for `fib(32)`, so measure it on swasm.
