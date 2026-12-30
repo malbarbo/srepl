@@ -5,10 +5,14 @@
 //!
 //! The first two are the collectors of wasmtime.
 
+#[path = "../../tests/common/resident.rs"]
+mod resident;
+
 use std::error::Error;
 use std::fs::File;
 use std::time::{Duration, Instant};
 
+use resident::resident;
 use srepl::runtime::wasmtime::wasmtime_wasi::WasiCtxBuilder;
 use srepl::runtime::wasmtime::{Collector, Options, Wasmtime};
 use srepl::runtime::{Import, Runtime, swasm};
@@ -21,6 +25,9 @@ use wasm_encoder::{
 
 /// An input of each kind, one a line. `toy/web/measure.ts` runs the same.
 const INPUTS: &str = include_str!("measure.txt");
+
+/// The file that keeps nothing.
+const NOWHERE: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
 
 /// Counts the time of the instantiations, which has that of the compilation.
 struct Timed<R> {
@@ -56,14 +63,6 @@ impl<R: Runtime> Runtime for &mut Timed<R> {
     }
 }
 
-/// The memory of the process, in KiB.
-fn resident() -> Result<usize, Box<dyn Error>> {
-    let status = std::fs::read_to_string("/proc/self/status")?;
-    let line = status.lines().find_map(|l| l.strip_prefix("VmRSS:"));
-    let kib = line.and_then(|l| l.split_whitespace().next());
-    Ok(kib.ok_or("no VmRSS")?.parse()?)
-}
-
 fn main() -> Result<(), Box<dyn Error>> {
     let wasmtime = |collector| {
         move || {
@@ -80,7 +79,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         // What the cells write goes nowhere, as on wasmtime.
         Some("swasm") => measure(|| {
             let wasi = swasm::Wasi {
-                stdout: File::options().write(true).open("/dev/null")?,
+                stdout: File::options().write(true).open(NOWHERE)?,
                 ..swasm::Wasi::inherit_stdio()?
             };
             let options = swasm::Options {

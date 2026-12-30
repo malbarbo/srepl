@@ -218,7 +218,7 @@ mod on_a_runtime {
 
     /// What differs from a runtime to another.
     trait Tested: Engine {
-        /// A runtime whose stdout has no room for a byte.
+        /// A runtime whose stdout takes no byte.
         fn with_full_output() -> Self;
     }
 
@@ -239,9 +239,10 @@ mod on_a_runtime {
     impl Tested for srepl::runtime::swasm::Swasm {
         fn with_full_output() -> Self {
             use srepl::runtime::swasm::{Options, Wasi};
-            let full = std::fs::File::options().write(true).open("/dev/full");
+            // A file that is open only to read.
+            let full = std::fs::File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"));
             let wasi = Wasi {
-                stdout: full.expect("Linux has the file"),
+                stdout: full.expect("the package has the file"),
                 ..Wasi::inherit_stdio().expect("the process has a stdio")
             };
             let options = Options {

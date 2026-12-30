@@ -192,7 +192,10 @@ mod tests {
     use super::*;
     use std::fs::File;
     use std::io::{self, Read};
-    use std::os::fd::OwnedFd;
+    #[cfg(unix)]
+    use std::os::fd::OwnedFd as Owned;
+    #[cfg(windows)]
+    use std::os::windows::io::OwnedHandle as Owned;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread;
@@ -226,7 +229,7 @@ mod tests {
     fn a_stop_ends_a_loop_that_asks_and_not_the_run_after_it() {
         let (mut reader, writer) = io::pipe().unwrap();
         let wasi = Wasi {
-            stdout: File::from(OwnedFd::from(writer)),
+            stdout: File::from(Owned::from(writer)),
             ..Wasi::inherit_stdio().unwrap()
         };
         let options = Options {

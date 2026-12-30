@@ -3,8 +3,11 @@
 #![cfg(feature = "swasm")]
 
 mod common;
+#[path = "common/resident.rs"]
+mod resident;
 
 use common::Engine;
+use resident::resident;
 use srepl::runtime::swasm::Swasm;
 use srepl::session::{Cell, Ended, Session};
 
@@ -34,25 +37,22 @@ fn session() {
     assert_eq!(output.text(), "");
 }
 
-/// The memory of the process, in KiB.
-fn resident() -> usize {
-    let status = std::fs::read_to_string("/proc/self/status").unwrap();
-    let line = status.lines().find_map(|l| l.strip_prefix("VmRSS:"));
-    let kib = line.and_then(|l| l.split_whitespace().next()).unwrap();
-    kib.parse().unwrap()
-}
-
 #[test]
 fn the_memory_of_a_session_goes_with_it() {
     for _ in 0..100 {
         session();
     }
-    let before = resident();
-    for _ in 0..400 {
-        session();
-    }
-    let grown = resident().saturating_sub(before);
-    println!("{grown} KiB more, of {before}");
-    // Less than a KiB for each.
-    assert!(grown < 400, "{grown} KiB more, of {before}");
+    // A leak grows in every measure. Windows also adds some MiB, once, to the first
+    // run of a new program.
+    let is_flat = (0..5).any(|_| {
+        let before = resident().unwrap();
+        for _ in 0..400 {
+            session();
+        }
+        let grown = resident().unwrap().saturating_sub(before);
+        println!("{grown} KiB more, of {before}");
+        // Less than a KiB for each.
+        grown < 400
+    });
+    assert!(is_flat);
 }
