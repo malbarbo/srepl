@@ -3,7 +3,7 @@
 What is open, one line each, with where its detail lives.
 
 - runtime: `copying` frees the cycles that `drc` keeps, but spython found a program that it runs wrong, and that program was not kept. Find it, starting at commit `b438d93d` of spython, before `copying` becomes the default. The numbers are in `plans/done/001-first-version.md`.
-- runtime: the Ctrl-C of Windows compiles for `x86_64-pc-windows-gnu`, and was never run.
+- runtime: the Ctrl-C of Windows has no test, only the ignored one of `tests/ctrl_c_windows.rs`. On 2026-12-30 a script sent two to the toy in a console of its own, on Windows 10: each stopped the input that ran, on swasm and on wasmtime, and the session went on.
 - toy: the evaluator of the tests leaks what is in a cycle of closures, 416 KB in the unit tests of the toy by AddressSanitizer. Nothing of srepl leaks.
 - runtime: `Host` never ran in Safari, where the words of a trap are others and the guard of `cell_functions!` was not measured. The tests of the page also pass in Firefox 153, run by hand on 2026-12-28.
 - runtime: on swasm a tail call from a cell to another takes native stack, so two cells that tail call each other end in a stack overflow. It is in the `PENDING.md` of swasm.
