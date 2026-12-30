@@ -37,11 +37,12 @@ workspace = true
 
 [features]
 default = ["swasm"]
-# The runtime on the interpreter of swasm, only for Linux on x86_64 and aarch64.
-# It needs a C compiler. An engine that is a wasm module turns it off, and runs
+# The runtime on the interpreter of swasm, for Linux and macOS on x86_64 and
+# aarch64, and for Windows on x86_64. It needs a C compiler, which on Windows is
+# clang-cl. An engine that is a wasm module turns it off, and runs
 # its cells with the wasm of its host.
-swasm = ["dep:libc", "dep:swasm"]
-# The runtime on wasmtime, also for Windows and macOS, which turn the default off.
+swasm = ["dep:libc", "dep:swasm", "dep:windows-sys"]
+# The runtime on wasmtime.
 wasmtime = ["dep:libc", "dep:wasmtime", "dep:wasmtime-wasi", "dep:windows-sys"]
 
 [dependencies]
@@ -52,7 +53,7 @@ wasmtime = { version = "48.0.3", default-features = false, features = ["runtime"
 # The WASI of the cells.
 wasmtime-wasi = { version = "48.0.3", default-features = false, features = ["p1"], optional = true }
 # Runs the cells with nothing to compile before.
-swasm = { git = "https://github.com/malbarbo/swasm", rev = "cdbe404359b392952794b1a3ef2007da7ae40c99", optional = true }
+swasm = { git = "https://github.com/malbarbo/swasm", rev = "e1487bb83d95c0236f3dc4a139c81ec673d039e5", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 # The handler of Ctrl-C.

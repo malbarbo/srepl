@@ -312,9 +312,8 @@ web/deno.json web` runs after a change to the imports of `web/deno.json`.
   which is 80%.
 
 `.github/workflows/ci.yaml` runs `cargo test` on Linux with musl, Windows and
-macOS, at each push. On Linux it has both runtimes, and on the others wasmtime
-alone, since swasm does not build there. On Linux it also runs `make test-web`,
-with the version of Deno of the flake, which the workflow names.
+macOS, at each push, on both runtimes. On Linux it also runs `make test-web`, with
+the version of Deno of the flake, which the workflow names.
 
 ### Conventions in the code
 

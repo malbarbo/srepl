@@ -10,8 +10,7 @@ DENO_DIRS = web toy/web
 .PHONY: check test test-musl test-web test-web-release measure coverage
 
 # The formatters, the lints, and the builds with other features: swasm alone,
-# wasmtime alone, which is the build for Windows and macOS, and what a browser
-# runs, which has neither.
+# wasmtime alone, and what a browser runs, which has neither.
 check:
 	cargo fmt --all -- --check
 	cargo clippy $(CARGO_FLAGS) --all-targets -- -D warnings

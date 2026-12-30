@@ -13,15 +13,16 @@ module runs on the interpreter of [swasm](https://github.com/malbarbo/swasm), on
 wasmtime, or on the wasm of a browser. `toy/` is a small language that does all of
 it: `cargo run -p toy` starts its REPL.
 
-swasm is the default. It builds for Linux on x86_64 and aarch64, with glibc or
-musl, and needs a C compiler. It starts a cell sooner than wasmtime and runs its
+swasm is the default. It builds for Linux, with glibc or musl, and macOS, on x86_64
+and aarch64, and for Windows on x86_64. It needs a C compiler, which on Windows is
+`clang-cl`. It starts a cell sooner than wasmtime and runs its
 code slower. The doc of `src/runtime/swasm.rs` has the other differences. A program
 that contains it has to show the notices of its
 [ATTRIBUTIONS.md](https://github.com/malbarbo/swasm/blob/main/ATTRIBUTIONS.md).
 
-wasmtime is behind the feature `wasmtime`. On Windows and macOS, where swasm does not
-build, take srepl with `default-features = false` and that feature, and start the
-toy with `cargo run -p toy --no-default-features --features wasmtime`.
+wasmtime is behind the feature `wasmtime`. To have it alone, take srepl with
+`default-features = false` and that feature, and start the toy with `cargo run -p toy
+--no-default-features --features wasmtime`.
 
 ## License
 

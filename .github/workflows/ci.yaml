@@ -18,9 +18,8 @@ permissions:
   contents: read
 
 jobs:
-  # The targets that the programs that use srepl release: with both runtimes on
-  # Linux, and with wasmtime alone where swasm does not build. `make check` runs on
-  # the machine of the developer.
+  # The targets that the programs that use srepl release, with both runtimes.
+  # `make check` runs on the machine of the developer.
   test:
     name: Test (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
@@ -36,17 +35,15 @@ jobs:
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
 
+          # Its image has the clang-cl of LLVM in the PATH, for swasm.
           - os: windows-2022
             target: x86_64-pc-windows-msvc
-            features: --no-default-features
 
           - os: macos-15-intel
             target: x86_64-apple-darwin
-            features: --no-default-features
 
           - os: macos-15
             target: aarch64-apple-darwin
-            features: --no-default-features
 
     defaults:
       run:
@@ -76,7 +73,7 @@ jobs:
       - name: Test
         env:
           RUST_BACKTRACE: "1"
-        run: cargo test --locked --workspace --features toy/wasmtime ${{ matrix.features }} --target ${{ matrix.target }}
+        run: cargo test --locked --workspace --features toy/wasmtime --target ${{ matrix.target }}
 
   # The host in web/ and the toy on it, in Deno.
   test-web:
