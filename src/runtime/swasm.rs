@@ -15,8 +15,8 @@
 //!   2 MiB;
 //! - all the frames of a trap, with their offsets. Here they are at most 1,024,
 //!   and none for an exception that nothing caught;
-//! - a buffer in memory as the stdout, which is a `File`, and a directory whose
-//!   path has `::` or is not UTF-8;
+//! - a buffer in memory as the stdout, which is a `File`, and on Windows a
+//!   directory whose path is not Unicode;
 //! - a runtime that is `Send`.
 
 use std::cell::RefMut;
@@ -140,6 +140,7 @@ impl From<Error> for Why {
             Error::Invalid(message) => Why::Broken(message),
             Error::NoImport { module, name } => Why::NoImport { module, name },
             Error::Full(limit) => Why::Full(limit),
+            Error::Limit(_) => Why::Full(error.to_string()),
         }
     }
 }
@@ -335,6 +336,21 @@ mod tests {
     }
 
     #[test]
+    fn a_directory_can_have_two_colons() {
+        let options = Options {
+            wasi: Some(Wasi {
+                dirs: vec![Dir {
+                    guest: "a::b".to_string(),
+                    host: ".".into(),
+                }],
+                ..Wasi::inherit_stdio().unwrap()
+            }),
+            ..Options::default()
+        };
+        assert!(Swasm::new(options).is_ok());
+    }
+
+    #[test]
     fn what_ends_a_cell_goes_from_swasm_to_srepl() {
         let (module, name) = ("m".to_string(), "f".to_string());
         let error = Error::NoImport {
@@ -345,6 +361,12 @@ mod tests {
         let text = || "no memory".to_string();
         assert_eq!(Why::from(Error::Full(text())), Why::Full(text()));
         assert_eq!(Why::from(Error::Invalid(text())), Why::Broken(text()));
+        let locals = "i64 ".repeat(40_000);
+        let wat = format!("(module (func (export \"run\") (local {locals})))");
+        match run(&mut new(), &wat) {
+            Err(Why::Full(message)) => assert!(message.contains("locals"), "{message}"),
+            other => panic!("not full: {other:?}"),
+        }
         // 1 GiB is more than what the first array leaves.
         let wat = r#"(module (type $big (array i64)) (global $a (mut (ref null $big)) (ref.null $big))
             (func (export "run")

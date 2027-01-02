@@ -6,8 +6,6 @@ What is open, one line each, with where its detail lives.
 - runtime: the Ctrl-C of Windows has no test, only the ignored one of `tests/ctrl_c_windows.rs`. On 2026-12-30 a script sent two to the toy in a console of its own, on Windows 10: each stopped the input that ran, on swasm and on wasmtime, and the session went on.
 - toy: the evaluator of the tests leaks what is in a cycle of closures, 416 KB in the unit tests of the toy by AddressSanitizer. Nothing of srepl leaks.
 - runtime: `Host` never ran in Safari, where the words of a trap are others and the guard of `cell_functions!` was not measured. The tests of the page also pass in Firefox 153, run by hand on 2026-12-28.
-- runtime: on swasm a tail call from a cell to another takes native stack, so two cells that tail call each other end in a stack overflow. It is in the `PENDING.md` of swasm.
-- runtime: on swasm a function that a cell imports under a supertype of its type loses its own, and a cast to it in a third cell fails. It is in the `PENDING.md` of swasm.
 - web: `make test-web-release` failed once, on 2026-12-28, with `error: Test failed`, while `make test-web` ran beside it on a loaded machine. The name of the test was not kept. It did not fail again in 250 runs, also in the same conditions. Keep the whole output if it does.
 - session: the test `the_time_is_that_of_the_calls` fails if two calls of 5 ms take more than 200 ms, which a loaded machine may do. It was never seen failing.
 - page: the page of simplecode has to be published with srepl at 0bfe7aa or later before any engine imports `wasm_trace`, or the engine does not start there.
@@ -20,5 +18,5 @@ What is open, one line each, with where its detail lives.
 - runtime: `Swasm` is not `Send`, and `Wasmtime` is.
 - runtime: on swasm a Ctrl-C ends only code that calls `env.check_interrupt`. Only `Swasm::stopper` ends a loop that does not ask.
 - runtime: on swasm a frame has no offset, a trap has at most 1,024 frames, and an exception that nothing caught or a stop of `Swasm::stopper` has none.
-- runtime: the stdin, stdout and stderr of the WASI of swasm are a `File` each, so a program can not give a buffer in memory, and the path of a directory has to be UTF-8 with no `::`.
+- runtime: the stdin, stdout and stderr of the WASI of swasm are a `File` each, so a program can not give a buffer in memory, and on Windows the path of a directory has to be Unicode.
 - runtime: code that computes for long is slower on swasm. The only number is from WAMR, 187 ms against 126 ms for `fib(32)`, so measure it on swasm.

@@ -53,7 +53,7 @@ wasmtime = { version = "48.0.3", default-features = false, features = ["runtime"
 # The WASI of the cells.
 wasmtime-wasi = { version = "48.0.3", default-features = false, features = ["p1"], optional = true }
 # Runs the cells with nothing to compile before.
-swasm = { git = "https://github.com/malbarbo/swasm", rev = "e1487bb83d95c0236f3dc4a139c81ec673d039e5", optional = true }
+swasm = { git = "https://github.com/malbarbo/swasm", rev = "33df20e3324afb2447bdcf7e993b2292e00322b4", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 # The handler of Ctrl-C.

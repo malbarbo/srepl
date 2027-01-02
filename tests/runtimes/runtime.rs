@@ -26,6 +26,8 @@ on_each_runtime! {
     an_exit_can_be_of_an_earlier_cell
     wasm_try_can_be_inside_another
     a_trap_inside_wasm_try_has_all_its_frames
+    two_cells_can_tail_call_each_other_for_long
+    a_function_under_a_supertype_keeps_its_type
     wasm_try_takes_one_type_of_function
     an_export_lives_after_its_instance_is_dropped
     two_runtimes_run_in_two_threads
@@ -263,7 +265,7 @@ fn an_import_of_another_type_is_named<E: Tested>() {
 
 fn a_module_that_is_not_valid_is_broken<E: Tested>() {
     let message = broken(runtime::<E>().instantiate(b"\0asm\x01\0\0\0\x01", &[]));
-    assert!(message.contains("offset"), "{message}");
+    assert!(message.contains("unexpected end"), "{message}");
     let one = wat::parse_str(r#"(module (import "a" "b" (func)))"#).unwrap();
     assert_eq!(
         broken(runtime::<E>().instantiate(&one, &[])),
@@ -541,6 +543,43 @@ fn a_trap_inside_wasm_try_has_all_its_frames<E: Tested>() {
             (Some("run"), Some(4))
         ]
     );
+}
+
+fn two_cells_can_tail_call_each_other_for_long<E: Tested>() {
+    let first = r#"(module
+        (type $f (func (param i32)))
+        (table (export "t") 1 funcref)
+        (func (export "down") (param i32)
+            (if (local.get 0) (then (return_call_indirect (type $f)
+                (i32.sub (local.get 0) (i32.const 1)) (i32.const 0))))))"#;
+    let second = r#"(module
+        (import "repl" "t" (table 1 funcref))
+        (import "repl" "down" (func $down (param i32)))
+        (elem (i32.const 0) $back)
+        (func $back (param i32) (return_call $down (local.get 0)))
+        (func (export "run") (call $down (i32.const 1_000_000))))"#;
+    let mut runtime = runtime::<E>();
+    let [table, down] = exports(&mut runtime, first, ["t", "down"]);
+    assert_eq!(run_with(&mut runtime, second, &[&table, &down]), Ok(()));
+}
+
+fn a_function_under_a_supertype_keeps_its_type<E: Tested>() {
+    let types = "(rec (type $over (sub (func))) (type $under (sub $over (func))))";
+    let first = format!("(module {types} (func (export \"f\") (type $under)))");
+    let second = format!(
+        r#"(module {types} (import "repl" "f" (func $f (type $over)))
+        (export "g" (func $f)))"#
+    );
+    let third = format!(
+        r#"(module {types} (import "repl" "g" (func $g (type $over)))
+        (elem declare func $g)
+        (func (export "run") (drop (ref.cast (ref $under) (ref.func $g)))))"#
+    );
+    let mut runtime = runtime::<E>();
+    let [f] = exports(&mut runtime, &first, ["f"]);
+    let instance = link(&mut runtime, &second, &[&f]).unwrap();
+    let g = runtime.export(&instance, "g").unwrap();
+    assert_eq!(run_with(&mut runtime, &third, &[&g]), Ok(()));
 }
 
 fn wasm_try_takes_one_type_of_function<E: Tested>() {
