@@ -89,7 +89,7 @@ impl fmt::Display for Why {
             Why::Trap(trap) => f.write_str(&trap.message),
             Why::Broken(message) => f.write_str(message),
             Why::NoImport { module, name } => write!(f, "the host has no `{module}.{name}`"),
-            Why::Full(limit) => write!(f, "the runtime takes no more modules: {limit}"),
+            Why::Full(limit) => write!(f, "the runtime can not take the module: {limit}"),
         }
     }
 }

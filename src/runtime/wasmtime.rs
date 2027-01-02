@@ -453,7 +453,7 @@ mod tests {
         assert_eq!(Why::Broken("x".to_string()).to_string(), "x");
         assert_eq!(
             Why::Full("x".to_string()).to_string(),
-            "the runtime takes no more modules: x"
+            "the runtime can not take the module: x"
         );
         let trap = trap(run(
             &mut runtime(),

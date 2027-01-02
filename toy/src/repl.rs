@@ -43,7 +43,7 @@ impl fmt::Display for Failure {
                 TrapKind::Unreachable => f.write_str("failed"),
                 _ => write!(f, "bug: {}", trap.message),
             },
-            Failure::Stopped(why @ Why::Full(_)) => write!(f, "the session is full: {why}"),
+            Failure::Stopped(why @ Why::Full(_)) => write!(f, "{why}"),
             Failure::Stopped(why) => write!(f, "bug: {why}"),
             Failure::Unwritten(why, unwritten) => {
                 let stopped = Failure::Stopped(why.clone());
@@ -189,14 +189,16 @@ mod tests {
     }
 
     #[test]
-    fn a_full_session_says_so() {
+    fn a_module_that_the_runtime_can_not_take_is_no_bug() {
         // The runtime of the toy is the first module.
         let mut toy = Toy::new(Room(2)).unwrap();
         assert!(toy.input("let x = 1").is_ok());
         for _ in 0..2 {
             let failure = toy.input("x").unwrap_err();
-            let message = "the session is full: the runtime takes no more modules: x";
-            assert_eq!(failure.to_string(), message);
+            assert_eq!(
+                failure.to_string(),
+                "the runtime can not take the module: x"
+            );
         }
     }
 }
