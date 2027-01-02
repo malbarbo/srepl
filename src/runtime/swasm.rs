@@ -85,10 +85,8 @@ impl<T: 'static> Swasm<T> {
 
     /// A function that stops the code of this runtime, from any thread: that of
     /// a call, also in a loop that does not call `env.check_interrupt`, and what
-    /// would run until the next [`Runtime::start`]. A cell can catch an
-    /// exception at the moment that a stop comes, so call it again until the
-    /// code ends. A start function ends only if it asks, and a function of the
-    /// host returns first.
+    /// would run until the next [`Runtime::start`]. One call is enough. A start
+    /// function ends only if it asks, and a function of the host returns first.
     pub fn stopper(&self) -> impl Fn() + Send + Sync + 'static {
         self.session.stopper()
     }
@@ -197,8 +195,7 @@ mod tests {
     use std::os::fd::OwnedFd as Owned;
     #[cfg(windows)]
     use std::os::windows::io::OwnedHandle as Owned;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::Ordering;
     use std::thread;
     use std::time::Duration;
 
@@ -264,19 +261,13 @@ mod tests {
     fn the_stopper_ends_a_loop_that_does_not_ask() {
         let mut runtime = new();
         let stop = runtime.stopper();
-        let ended = Arc::new(AtomicBool::new(false));
-        let thread = thread::spawn({
-            let ended = ended.clone();
-            move || {
-                while !ended.load(Ordering::Relaxed) {
-                    stop();
-                    thread::sleep(Duration::from_millis(1));
-                }
-            }
+        // One before the loop starts would end it too.
+        let thread = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(20));
+            stop();
         });
         let spin = r#"(module (func (export "run") (loop $l (br $l))))"#;
         let result = run(&mut runtime, spin);
-        ended.store(true, Ordering::Relaxed);
         thread.join().unwrap();
         assert_eq!(trap(result).kind, TrapKind::Interrupt);
         runtime.start();
