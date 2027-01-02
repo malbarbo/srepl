@@ -14,7 +14,8 @@
 //!   thread: a recursion between two cells ends before 4,000 calls on a thread of
 //!   2 MiB;
 //! - all the frames of a trap, with their offsets. Here they are at most 1,024,
-//!   and none for an exception that nothing caught;
+//!   the innermost one has no offset, and there is none for an exception that
+//!   nothing caught;
 //! - a buffer in memory as the stdout, which is a `File`, and on Windows a
 //!   directory whose path is not Unicode;
 //! - a runtime that is `Send`.
@@ -161,8 +162,7 @@ impl From<::swasm::Frame> for Frame {
             module: frame.module,
             func: frame.func,
             index: Some(frame.index),
-            // The interpreter runs a code of its own.
-            offset: None,
+            offset: frame.offset,
         }
     }
 }

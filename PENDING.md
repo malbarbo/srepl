@@ -17,6 +17,6 @@ What is open, one line each, with where its detail lives.
 - runtime: on swasm the calls between cells take the stack of the thread, and not that of `Options`. A recursion between two cells fails before 16,000 calls on the main thread, and before 4,000 on a thread of 2 MiB.
 - runtime: `Swasm` is not `Send`, and `Wasmtime` is.
 - runtime: on swasm a Ctrl-C ends only code that calls `env.check_interrupt`. Only `Swasm::stopper` ends a loop that does not ask.
-- runtime: on swasm a frame has no offset, a trap has at most 1,024 frames, and an exception that nothing caught or a stop of `Swasm::stopper` has none.
+- runtime: on swasm the innermost frame has no offset, a trap has at most 1,024 frames, and an exception that nothing caught or a stop of `Swasm::stopper` has none.
 - runtime: the stdin, stdout and stderr of the WASI of swasm are a `File` each, so a program can not give a buffer in memory, and on Windows the path of a directory has to be Unicode.
 - runtime: code that computes for long is slower on swasm. The only number is from WAMR, 187 ms against 126 ms for `fib(32)`, so measure it on swasm.

@@ -151,8 +151,9 @@ pub struct Frame {
     pub func: Option<String>,
     /// The index of the function in the module.
     pub index: Option<u32>,
-    /// The offset of the code in the bytes of the module. swasm and Safari do not
-    /// say it.
+    /// The offset of the code in the bytes of the module, which is that of the call
+    /// in a frame that made one. Safari does not say it, and neither does swasm in
+    /// the innermost frame and in the functions of the host.
     pub offset: Option<usize>,
 }
 

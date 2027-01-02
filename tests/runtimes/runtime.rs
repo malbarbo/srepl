@@ -2,7 +2,7 @@
 
 use crate::{Tested, on_each_runtime};
 use srepl::runtime::{Import, Runtime, Trap, TrapKind, Why};
-use wasmparser::{Parser, Payload};
+use wasmparser::{Operator, Parser, Payload};
 
 on_each_runtime! {
     an_exception_of_a_cell_is_caught_in_another
@@ -26,6 +26,7 @@ on_each_runtime! {
     an_exit_can_be_of_an_earlier_cell
     wasm_try_can_be_inside_another
     a_trap_inside_wasm_try_has_all_its_frames
+    each_call_of_a_trap_has_its_offset
     two_cells_can_tail_call_each_other_for_long
     a_function_under_a_supertype_keeps_its_type
     wasm_try_takes_one_type_of_function
@@ -542,6 +543,47 @@ fn a_trap_inside_wasm_try_has_all_its_frames<E: Tested>() {
             (Some("f"), Some(3)),
             (Some("run"), Some(4))
         ]
+    );
+}
+
+/// The offsets of the calls of each function of `wat`.
+fn calls(wat: &str) -> Vec<Vec<usize>> {
+    let wasm = wat::parse_str(wat).unwrap();
+    let bodies = Parser::new(0)
+        .parse_all(&wasm)
+        .filter_map(|payload| match payload.unwrap() {
+            Payload::CodeSectionEntry(body) => Some(body),
+            _ => None,
+        });
+    bodies
+        .map(|body| {
+            let operators = body.get_operators_reader().unwrap();
+            operators
+                .into_iter_with_offsets()
+                .map(Result::unwrap)
+                .filter(|(operator, _)| matches!(operator, Operator::Call { .. }))
+                .map(|(_, offset)| offset)
+                .collect()
+        })
+        .collect()
+}
+
+fn each_call_of_a_trap_has_its_offset<E: Tested>() {
+    let first = r#"(module
+        (func $pass (param i32))
+        (func $fail (param i32) (if (local.get 0) (then unreachable)))
+        (func $f (export "f") (call $pass (i32.const 1)) (call $fail (i32.const 0))
+            (call $fail (i32.const 1))))"#;
+    let second = r#"(module (import "repl" "f" (func $f))
+        (func $pass) (func (export "run") (call $pass) (call $f)))"#;
+    let mut runtime = runtime::<E>();
+    let [f] = exports(&mut runtime, first, ["f"]);
+    let trap = trap(run_with(&mut runtime, second, &[&f]));
+    assert_eq!(trap.kind, TrapKind::Unreachable);
+    let offsets: Vec<_> = trap.frames[1..].iter().map(|f| f.offset).collect();
+    assert_eq!(
+        offsets,
+        [Some(calls(first)[2][2]), Some(calls(second)[1][1])]
     );
 }
 
